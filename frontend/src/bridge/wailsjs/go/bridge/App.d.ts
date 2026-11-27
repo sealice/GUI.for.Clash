@@ -28,6 +28,8 @@ export function GetSystemProxy():Promise<bridge.FlagResult>;
 
 export function GetSystemProxyBypass():Promise<bridge.FlagResult>;
 
+export function GetTrayGUIExitDelay():Promise<bridge.FlagResult>;
+
 export function IsStartup():Promise<boolean>;
 
 export function KillProcess(arg1:number,arg2:number):Promise<bridge.FlagResult>;
@@ -56,6 +58,8 @@ export function ReadFile(arg1:string,arg2:bridge.IOOptions):Promise<bridge.FlagR
 
 export function RemoveFile(arg1:string):Promise<bridge.FlagResult>;
 
+export function RequestGUIWindowClose():Promise<bridge.FlagResult>;
+
 export function RequestTrayHostExit():Promise<bridge.FlagResult>;
 
 export function Requests(arg1:string,arg2:string,arg3:Record<string, string>,arg4:string,arg5:bridge.RequestOptions):Promise<bridge.HTTPResult>;
@@ -65,6 +69,8 @@ export function RestartApp(arg1:boolean):Promise<bridge.FlagResult>;
 export function SetSystemDNS(arg1:string,arg2:Array<string>):Promise<bridge.FlagResult>;
 
 export function SetSystemProxy(arg1:boolean,arg2:string,arg3:string,arg4:string,arg5:Array<string>):Promise<bridge.FlagResult>;
+
+export function SetTrayGUIExitDelay(arg1:string):Promise<bridge.FlagResult>;
 
 export function ShowMainWindow():Promise<void>;
 

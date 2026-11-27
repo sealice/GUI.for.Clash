@@ -22,6 +22,8 @@ export const useEnvStore = defineStore('env', () => {
     os: '' as App.OS,
     arch: '',
     isPrivileged: false,
+    trayHostManaged: false,
+    guiExitDelay: 'immediate',
   })
 
   const systemProxy = ref(false)

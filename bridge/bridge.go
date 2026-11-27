@@ -98,6 +98,18 @@ func (a *App) RequestTrayHostExit() FlagResult {
 	return requestTrayHostExit()
 }
 
+func (a *App) GetTrayGUIExitDelay() FlagResult {
+	return GetTrayGUIExitDelay()
+}
+
+func (a *App) SetTrayGUIExitDelay(delay string) FlagResult {
+	return SetTrayGUIExitDelay(delay)
+}
+
+func (a *App) RequestGUIWindowClose() FlagResult {
+	return RequestGUIWindowClose()
+}
+
 func (a *App) RestartApp(admin bool) FlagResult {
 	log.Printf("RestartApp: %v", admin)
 	exePath := filepath.Join(Env.BasePath, Env.AppName)
@@ -122,16 +134,18 @@ func (a *App) GetEnv(key string) any {
 		return os.Getenv(key)
 	}
 	return EnvResult{
-		AppId:        Env.AppId,
-		AppName:      Env.AppName,
-		AppVersion:   Env.AppVersion,
-		BasePath:     Env.BasePath,
-		DataDir:      Env.DataDir,
-		Args:         Env.Args,
-		LaunchArgs:   Env.LaunchArgs,
-		OS:           Env.OS,
-		ARCH:         Env.ARCH,
-		IsPrivileged: Env.IsPrivileged,
+		AppId:           Env.AppId,
+		AppName:         Env.AppName,
+		AppVersion:      Env.AppVersion,
+		BasePath:        Env.BasePath,
+		DataDir:         Env.DataDir,
+		Args:            Env.Args,
+		LaunchArgs:      Env.LaunchArgs,
+		OS:              Env.OS,
+		ARCH:            Env.ARCH,
+		IsPrivileged:    Env.IsPrivileged,
+		TrayHostManaged: Env.TrayHostManaged,
+		GUIExitDelay:    Env.GUIExitDelay,
 	}
 }
 

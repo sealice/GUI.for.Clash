@@ -1,9 +1,9 @@
 <script lang="ts" setup>
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 
-import { RestartApp } from '@/bridge'
-import { WebviewGpuPolicyOptions, WindowStateOptions } from '@/constant/app'
-import { OS } from '@/enums/app'
+import { GetTrayGUIExitDelay, RestartApp, SetTrayGUIExitDelay } from '@/bridge'
+import { GUIExitDelayOptions, WebviewGpuPolicyOptions, WindowStateOptions } from '@/constant/app'
+import { GUIExitDelay, OS } from '@/enums/app'
 import { useAppSettingsStore, useEnvStore } from '@/stores'
 import {
   confirm,
@@ -20,6 +20,7 @@ const envStore = useEnvStore()
 
 const isAdmin = ref(false)
 const isAutoStart = ref(false)
+const guiExitDelay = ref<App.GUIExitDelay>(GUIExitDelay.Immediate)
 
 const onPermChange = async (v: boolean) => {
   try {
@@ -61,6 +62,32 @@ const onAutoStartOptionChange = async <K extends 'startupDelay' | 'windowStartSt
     message.error(error)
   }
 }
+
+const onGUIExitDelayChange = async (value: App.GUIExitDelay, previous: App.GUIExitDelay) => {
+  guiExitDelay.value = previous
+  try {
+    const saved = await SetTrayGUIExitDelay(value)
+    guiExitDelay.value = saved
+    envStore.env.guiExitDelay = saved
+  } catch (error) {
+    message.error(error)
+  }
+}
+
+onMounted(async () => {
+  if (!envStore.env.trayHostManaged) {
+    guiExitDelay.value = appSettings.app.exitOnClose
+      ? GUIExitDelay.Immediate
+      : GUIExitDelay.Never
+    return
+  }
+  try {
+    guiExitDelay.value = await GetTrayGUIExitDelay()
+    envStore.env.guiExitDelay = guiExitDelay.value
+  } catch (error) {
+    message.error(error)
+  }
+})
 
 IsAutoStartEnabled().then((res) => {
   isAutoStart.value = res
@@ -129,9 +156,20 @@ if (envStore.env.os === OS.Windows) {
         </template>
       </Input>
     </div>
-    <div class="px-8 py-12 flex items-center justify-between">
+    <div
+      v-if="!envStore.env.trayHostManaged"
+      class="px-8 py-12 flex items-center justify-between"
+    >
       <div class="text-16 font-bold">{{ $t('settings.exitOnClose') }}</div>
       <Switch v-model="appSettings.app.exitOnClose" />
+    </div>
+    <div v-else class="px-8 py-12 flex items-center justify-between">
+      <div class="text-16 font-bold">{{ $t('settings.guiExitDelay.name') }}</div>
+      <Radio
+        v-model="guiExitDelay"
+        :options="GUIExitDelayOptions"
+        @change="(value: App.GUIExitDelay, previous: App.GUIExitDelay) => onGUIExitDelayChange(value, previous)"
+      />
     </div>
     <div class="px-8 py-12 flex items-center justify-between">
       <div class="text-16 font-bold">{{ $t('settings.autoStartKernel') }}</div>

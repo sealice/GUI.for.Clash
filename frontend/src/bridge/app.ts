@@ -23,6 +23,43 @@ export const RequestTrayHostExit = async () => {
   }
 }
 
+export const GetTrayGUIExitDelay = async () => {
+  const { flag, data } = await Bridge.GetTrayGUIExitDelay()
+  if (!flag) {
+    throw data
+  }
+  return parseGUIExitDelay(data)
+}
+
+export const SetTrayGUIExitDelay = async (delay: App.GUIExitDelay) => {
+  const { flag, data } = await Bridge.SetTrayGUIExitDelay(delay)
+  if (!flag) {
+    throw data
+  }
+  return parseGUIExitDelay(data)
+}
+
+export const RequestGUIWindowClose = async () => {
+  const { flag, data } = await Bridge.RequestGUIWindowClose()
+  if (!flag) {
+    throw data
+  }
+  return parseGUIExitDelay(data)
+}
+
+const parseGUIExitDelay = (value: string): App.GUIExitDelay => {
+  switch (value) {
+    case 'immediate':
+    case '1m':
+    case '10m':
+    case '30m':
+    case 'never':
+      return value
+    default:
+      throw new Error(`Unsupported GUI exit delay returned by tray host: ${value}`)
+  }
+}
+
 export const ShowMainWindow = Bridge.ShowMainWindow
 
 export const UpdateTray = Bridge.UpdateTray

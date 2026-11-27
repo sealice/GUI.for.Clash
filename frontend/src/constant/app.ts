@@ -2,6 +2,7 @@ import {
   Color,
   Lang,
   ControllerCloseMode,
+  GUIExitDelay,
   PluginTrigger,
   RequestMethod,
   RequestProxyMode,
@@ -128,6 +129,14 @@ export const ColorOptions = [
 export const WindowStateOptions = [
   { label: 'settings.windowState.normal', value: WindowStartState.Normal },
   { label: 'settings.windowState.minimised', value: WindowStartState.Minimised },
+]
+
+export const GUIExitDelayOptions = [
+  { label: 'settings.guiExitDelay.immediate', value: GUIExitDelay.Immediate },
+  { label: 'settings.guiExitDelay.oneMinute', value: GUIExitDelay.OneMinute },
+  { label: 'settings.guiExitDelay.tenMinutes', value: GUIExitDelay.TenMinutes },
+  { label: 'settings.guiExitDelay.thirtyMinutes', value: GUIExitDelay.ThirtyMinutes },
+  { label: 'settings.guiExitDelay.never', value: GUIExitDelay.Never },
 ]
 
 export const WebviewGpuPolicyOptions = [

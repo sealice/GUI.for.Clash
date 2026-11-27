@@ -58,7 +58,7 @@
 
 ### IPC 草案
 
-首版采用带协议版本的本机请求/响应消息。当前 v1 请求包含 `version`、`action` 和可选 `args`；响应包含 `version`、`ok` 和失败时的 `error`。传输层限制为当前用户可访问：Windows 使用当前用户 SID ACL 保护的命名管道，macOS/Linux 使用权限为 `0600` 的 Unix Domain Socket，并通过独占锁防止同一实例重复启动。
+首版采用带协议版本的本机请求/响应消息。v1 请求包含 `version`、`action` 和可选 `args` / `guiExitDelay`；响应包含 `version`、`ok`、可选的有效 `guiExitDelay` 和失败时的 `error`。GUI 注册后保持双向连接，由 Host 发送退出 GUI 通知。传输层限制为当前用户可访问：Windows 使用当前用户 SID ACL 保护的命名管道，macOS/Linux 使用权限为 `0600` 的 Unix Domain Socket，并通过独占锁防止同一实例重复启动。
 
 | 消息 | 方向 | 用途 |
 | --- | --- | --- |
@@ -66,12 +66,11 @@
 | `restart-gui`（v1 已实现） | Host 托盘 → GUI | 通过 GUI 现有重启流程执行重启；重启后的 GUI 仍连接原 Host 实例。 |
 | `exit-app`（v1 已实现） | Host 托盘 → GUI | 交由 GUI 执行现有完整退出清理；完成后 GUI 请求 Host 退出。 |
 | `exit-host`（v1 已实现） | GUI → Host | GUI 完成整体退出钩子后请求 Host 关闭托盘和监听器。 |
-| `gui.register`（后续） | GUI → Host | GUI 启动后注册进程 ID、协议版本及可用能力；Host 返回初始状态和有效偏好。 |
-| `gui.windowCloseRequested`（后续） | GUI → Host | 通知 Host 窗口关闭请求；Host 根据 `guiExitDelay` 决定立即退出、隐藏或开始延时。 |
-| `gui.windowShown`（后续） | GUI → Host | 通知 Host GUI 已显示，取消尚未到期的退出倒计时。 |
-| `host.shutdownGui`（后续） | Host → GUI | 请求 GUI 优雅退出，携带原因（例如 `idle-timeout` 或 `app-exit`）。 |
-| `gui.shutdownComplete`（后续） | GUI → Host | GUI 完成退出钩子并准备结束进程；Host 据此继续整体退出流程或清除 GUI 状态。 |
-| `gui.setExitDelay`（后续） | GUI → Host | 更新并持久化退出策略；Host 校验仅接受五种支持值，并返回生效结果。 |
+| `gui-register`（已实现） | GUI → Host | GUI 启动后建立长期连接；Host 返回当前退出策略，并在断连时清理会话状态。 |
+| `gui-window-close`（已实现） | GUI → Host | 通知 Host 窗口关闭；Host 返回策略，并按需启动退出倒计时。 |
+| `gui-window-shown`（已实现） | GUI → Host | 通知 Host GUI 已显示，取消尚未到期的退出倒计时。 |
+| `exit-gui` 通知（已实现） | Host → GUI | 倒计时到期后通知 GUI 仅结束 GUI 进程。 |
+| `get-gui-exit-delay` / `set-gui-exit-delay`（已实现） | GUI → Host | 读取或更新持久化策略；Host 校验五种支持值，并在写入成功后返回结果。 |
 | `host.appExit`（后续） | GUI/托盘客户端 → Host | 请求退出整个应用；由 Host 单一协调内核、系统代理、GUI 和托盘的退出顺序。 |
 
 托盘动态菜单状态同步及菜单动作转发采用后续协议扩展，避免首版 IPC 绑定完整前端菜单对象。
@@ -134,6 +133,21 @@
 - [ ] 将内核进程、系统代理/DNS 状态和整体退出清理迁移为 Host 所有。
 - [ ] 恢复动态托盘菜单，并确保 GUI 不运行时所需的核心菜单操作仍可用。
 
+## 第 4 天：GUI 退出策略与倒计时
+
+### 实际交付
+
+- Host 将退出策略持久化到 `data/host.yaml`，默认 `immediate`；首次启动时将旧配置 `exitOnClose: false` 迁移为 `never`，`true` 或缺省迁移为 `immediate`。配置通过临时文件、同步后替换，写入失败会返回错误。
+- 设置页正式 Host 模式提供“立即、1分钟、10分钟、30分钟、不退出”选项；Host 校验策略并在持久化成功后才确认，错误会反馈给用户。`wails dev` 仍保留旧开关以兼容开发流程。
+- 标题栏关闭和系统窗口关闭统一向 Host 请求策略；定时期间再次显示 GUI 会取消计时；GUI 注册连接断开时 Host 也会清理会话和计时器。
+- 倒计时到期后 Host 发送 GUI-only 退出通知；该路径不调用应用整体退出清理，不请求 Host 退出，也不主动停止核心或清理系统代理。
+- 新增旧配置迁移、无效值拒绝、配置文件替换、计时取消/到期和 IPC 策略读写测试。核心所有权仍由 GUI 管理，GUI 崩溃及系统代理恢复能力尚未完成；退出 GUI 后核心行为需在集成场景进一步确认。
+
+- [x] 增加 Host 持久化的五种退出策略及 `exitOnClose: false → never` 迁移。
+- [x] 实现关闭后隐藏、定时退出、不退出、重新显示取消计时及 GUI-only 到期通知。
+- [x] 用 Go 单元测试和前端类型检查验证策略、迁移、计时与 IPC。
+- [ ] 在 Windows/macOS/Linux 打包应用中完成手工端到端验收；当前尚未验证 macOS/Linux Host 运行。
+
 ## 每日工作计划
 
 以下按一名开发者、约 5 个工作日估算。跨平台联调、插件菜单迁移或发现额外兼容问题时，应预留额外时间。
@@ -143,7 +157,7 @@
 | 第 1 天 | 明确 Host 与 GUI 的职责、IPC 消息和进程生命周期。梳理关闭窗口、重新打开、托盘退出、升级重启等场景；检查现有 Wails 生命周期、退出设置和托盘菜单依赖。 | 已完成现状梳理、行为清单和 IPC 草案；`guiExitDelay` 存放于 Host 的 `host.yaml`、默认 `immediate`；旧值 `true`/缺省迁移为 `immediate`，旧值 `false` 迁移为 `never`。 |
 | 第 2 天 | 建立常驻 Host 启动模式与 IPC；实现按数据目录区分的单实例协调，以及 Host 拉起、显示或聚焦 GUI 的最小闭环。 | 已完成：正常启动经 Host 拉起 GUI；重复启动复用 Host 并通过 Wails 显示已有 GUI；多实例启动使用独立实例端点。Host 当前暂不承载托盘，托盘迁移在第 3 天。 |
 | 第 3 天 | 将托盘生命周期和核心操作迁至 Host；迁移托盘显示、重启、退出等基本操作，并明确由 Host 持有内核及系统代理状态。 | 部分完成：托盘及 Show/Restart/Exit 运行于 Host；完整退出由 GUI 清理后通知 Host。内核和系统代理所有权、动态托盘菜单仍未迁移，不满足完整 Host 服务所有权验收。 |
-| 第 4 天 | 增加 GUI 退出策略设置和关闭窗口倒计时；实现 Host 排程、取消倒计时、通知 GUI 优雅退出，以及 GUI 重新打开时复用或重启。 | 五种策略符合预期；关闭后重新打开能取消倒计时；“不退出”模式保持 GUI 进程运行；倒计时结束只退出 GUI，不退出 Host 或内核。 |
+| 第 4 天 | 增加 GUI 退出策略设置和关闭窗口倒计时；实现 Host 排程、取消倒计时、通知 GUI 仅退出 GUI，以及 GUI 重新打开时复用或重启。 | 代码与单元测试已覆盖五种策略、迁移、取消和到期；跨平台打包应用的手工端到端验证仍待执行。 |
 | 第 5 天 | 迁移动态托盘菜单和事件处理；联调内核、代理组、系统代理、插件相关菜单；测试崩溃恢复、权限、升级和退出清理。 | 关键平台回归通过；更新用户文档，并记录 Host/GUI 调试与故障排查方式。 |
 
 ## 主要风险与注意事项

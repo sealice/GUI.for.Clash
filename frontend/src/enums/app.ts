@@ -9,6 +9,14 @@ export enum WindowStartState {
   Minimised = 'minimised',
 }
 
+export enum GUIExitDelay {
+  Immediate = 'immediate',
+  OneMinute = '1m',
+  TenMinutes = '10m',
+  ThirtyMinutes = '30m',
+  Never = 'never',
+}
+
 export enum WebviewGpuPolicy {
   Always = 0,
   OnDemand = 1,

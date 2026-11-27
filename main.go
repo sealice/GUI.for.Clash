@@ -119,12 +119,24 @@ func runGUI(app *bridge.App, standaloneTray bool) {
 			}(),
 			OnSecondInstanceLaunch: func(data options.SecondInstanceData) {
 				runtime.Show(app.Ctx)
+				if bridge.Env.TrayHostManaged {
+					go func() {
+						if err := bridge.NotifyTrayGUIShown(); err != nil {
+							log.Printf("Failed to notify tray host that GUI is visible: %v", err)
+						}
+					}()
+				}
 				runtime.EventsEmit(app.Ctx, "onLaunchApp", data.Args)
 			},
 		},
 		OnStartup: func(ctx context.Context) {
 			app.Ctx = ctx
 			runtime.InitializeNotifications(ctx)
+			if bridge.Env.TrayHostManaged {
+				if err := bridge.RegisterTrayGUI(ctx); err != nil {
+					log.Printf("Failed to register GUI with tray host: %v", err)
+				}
+			}
 			if trayStart != nil {
 				trayStart()
 			}

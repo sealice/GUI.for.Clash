@@ -1,8 +1,8 @@
 import { onUnmounted } from 'vue'
 
-import { EventsOn, RestartApp, WindowHide } from '@/bridge'
+import { EventsOn, ExitApp, RestartApp } from '@/bridge'
 import * as Stores from '@/stores'
-import { exitApp, message, modal, sampleID } from '@/utils'
+import { closeGUIWindow, exitApp, message, modal, sampleID } from '@/utils'
 
 import CommandView from '@/components/_common/CommandView.vue'
 
@@ -51,21 +51,16 @@ export const handleLaunchApp = async (args: string[]) => {
 
 export const useAppLifecycle = () => {
   const appStore = Stores.useAppStore()
-  const appSettings = Stores.useAppSettingsStore()
   let commandModal: ReturnType<typeof modal> | undefined
 
   const offLaunchApp = EventsOn('onLaunchApp', handleLaunchApp)
 
   const offBeforeExitApp = EventsOn('onBeforeExitApp', async () => {
-    if (appSettings.app.exitOnClose) {
-      exitApp()
-      return
-    }
-
-    WindowHide()
+    await closeGUIWindow()
   })
 
   const offExitApp = EventsOn('onExitApp', () => exitApp())
+  const offTrayHostExitGUI = EventsOn('onTrayHostExitGUI', () => ExitApp())
 
   const handleKeydown = (event: KeyboardEvent) => {
     if (((event.ctrlKey && event.shiftKey) || event.metaKey) && event.code === 'KeyP') {
@@ -104,6 +99,7 @@ export const useAppLifecycle = () => {
     offLaunchApp()
     offBeforeExitApp()
     offExitApp()
+    offTrayHostExitGUI()
     window.removeEventListener('keydown', handleKeydown)
   })
 }

@@ -16,6 +16,7 @@ var (
 
 func SetTrayHostManaged(managed bool) {
 	trayHostManaged = managed
+	Env.TrayHostManaged = managed
 }
 
 func CreateTray(a *App, icon []byte) (trayStart, trayEnd func()) {

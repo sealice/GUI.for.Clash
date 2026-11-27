@@ -15,17 +15,19 @@ type App struct {
 }
 
 type EnvResult struct {
-	IsStartup    bool   `json:"-"`
-	PreventExit  bool   `json:"-"`
-	WebviewPath  string `json:"-"`
-	AppId        string `json:"appId"`
-	AppName      string `json:"appName"`
-	AppVersion   string `json:"appVersion"`
-	BasePath     string `json:"basePath"`
-	DataDir      string `json:"dataDir"`
-	OS           string `json:"os"`
-	ARCH         string `json:"arch"`
-	IsPrivileged bool   `json:"isPrivileged"`
+	IsStartup       bool         `json:"-"`
+	PreventExit     bool         `json:"-"`
+	WebviewPath     string       `json:"-"`
+	TrayHostManaged bool         `json:"trayHostManaged"`
+	GUIExitDelay    GUIExitDelay `json:"guiExitDelay"`
+	AppId           string       `json:"appId"`
+	AppName         string       `json:"appName"`
+	AppVersion      string       `json:"appVersion"`
+	BasePath        string       `json:"basePath"`
+	DataDir         string       `json:"dataDir"`
+	OS              string       `json:"os"`
+	ARCH            string       `json:"arch"`
+	IsPrivileged    bool         `json:"isPrivileged"`
 
 	Args             []string                 `json:"args"`
 	LaunchArgs       []string                 `json:"launchArgs"`

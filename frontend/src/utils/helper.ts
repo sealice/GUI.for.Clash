@@ -9,9 +9,11 @@ import {
   GetEnv,
   GetSystemProxy,
   ReadFile,
+  RequestGUIWindowClose,
   RequestTrayHostExit,
   RemoveFile,
   WindowReloadApp,
+  WindowHide,
   WriteFile,
 } from '@/bridge'
 import { CoreWorkingDirectory } from '@/constant/kernel'
@@ -369,7 +371,7 @@ export const exitApp = async (exitTrayHost = false) => {
   appStore.isAppExiting = true
 
   const finishExit = async () => {
-    if (exitTrayHost) {
+    if (exitTrayHost || envStore.env.trayHostManaged) {
       await RequestTrayHostExit()
     }
     await ExitApp()
@@ -404,6 +406,30 @@ export const exitApp = async (exitTrayHost = false) => {
 
   appStore.isAppExiting = false
   destroy()
+}
+
+export const closeGUIWindow = async () => {
+  const envStore = useEnvStore()
+  const appSettings = useAppSettingsStore()
+  if (envStore.env.trayHostManaged) {
+    try {
+      const delay = await RequestGUIWindowClose()
+      envStore.env.guiExitDelay = delay
+      if (delay === 'immediate') {
+        await ExitApp()
+      } else {
+        WindowHide()
+      }
+    } catch (error) {
+      message.error(error)
+    }
+    return
+  }
+  if (appSettings.app.exitOnClose) {
+    await exitApp()
+  } else {
+    WindowHide()
+  }
 }
 
 export const getKernelFileName = (isAlpha = false) => {

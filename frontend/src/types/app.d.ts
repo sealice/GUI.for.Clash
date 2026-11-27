@@ -4,6 +4,7 @@ declare namespace App {
   type Color = 'default' | 'green' | 'purple' | 'custom'
   type View = 'grid' | 'list'
   type WindowStartState = 'normal' | 'minimised'
+  type GUIExitDelay = 'immediate' | '1m' | '10m' | '30m' | 'never'
   type WebviewGpuPolicy =
     | 0 // Always
     | 1 // OnDemand
@@ -23,6 +24,8 @@ declare namespace App {
     os: OS
     arch: string
     isPrivileged: boolean
+    trayHostManaged: boolean
+    guiExitDelay: GUIExitDelay
   }
 
   interface TrayContent {

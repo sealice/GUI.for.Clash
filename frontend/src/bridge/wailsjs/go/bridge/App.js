@@ -54,6 +54,10 @@ export function GetSystemProxyBypass() {
   return window['go']['bridge']['App']['GetSystemProxyBypass']();
 }
 
+export function GetTrayGUIExitDelay() {
+  return window['go']['bridge']['App']['GetTrayGUIExitDelay']();
+}
+
 export function IsStartup() {
   return window['go']['bridge']['App']['IsStartup']();
 }
@@ -110,6 +114,10 @@ export function RemoveFile(arg1) {
   return window['go']['bridge']['App']['RemoveFile'](arg1);
 }
 
+export function RequestGUIWindowClose() {
+  return window['go']['bridge']['App']['RequestGUIWindowClose']();
+}
+
 export function RequestTrayHostExit() {
   return window['go']['bridge']['App']['RequestTrayHostExit']();
 }
@@ -128,6 +136,10 @@ export function SetSystemDNS(arg1, arg2) {
 
 export function SetSystemProxy(arg1, arg2, arg3, arg4, arg5) {
   return window['go']['bridge']['App']['SetSystemProxy'](arg1, arg2, arg3, arg4, arg5);
+}
+
+export function SetTrayGUIExitDelay(arg1) {
+  return window['go']['bridge']['App']['SetTrayGUIExitDelay'](arg1);
 }
 
 export function ShowMainWindow() {

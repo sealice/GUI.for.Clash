@@ -659,6 +659,14 @@ export default {
     needAdmin: 'Admin required',
     network: 'Network Request',
     exitOnClose: 'Exit on window close',
+    guiExitDelay: {
+      name: 'Exit GUI after closing window',
+      immediate: 'Immediately',
+      oneMinute: '1 minute',
+      tenMinutes: '10 minutes',
+      thirtyMinutes: '30 minutes',
+      never: 'Never',
+    },
     closeKernelOnExit: 'Stop core on exit',
     autoSetSystemProxy: 'Auto-configure System Proxy',
     requestProxy: {
