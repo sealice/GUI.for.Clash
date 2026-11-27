@@ -62,11 +62,20 @@ const parseGUIExitDelay = (value: string): App.GUIExitDelay => {
 
 export const ShowMainWindow = Bridge.ShowMainWindow
 
-export const UpdateTray = Bridge.UpdateTray
+export const UpdateTray = async (tray: App.TrayContent) => {
+  const { flag, data } = await Bridge.UpdateTray(tray)
+  if (!flag) throw data
+}
 
-export const UpdateTrayMenus = Bridge.UpdateTrayMenus
+export const UpdateTrayMenus = async (menus: App.MenuItem[]) => {
+  const { flag, data } = await Bridge.UpdateTrayMenus(menus as any)
+  if (!flag) throw data
+}
 
-export const UpdateTrayAndMenus = Bridge.UpdateTrayAndMenus
+export const UpdateTrayAndMenus = async (tray: App.TrayContent, menus: App.MenuItem[]) => {
+  const { flag, data } = await Bridge.UpdateTrayAndMenus(tray, menus as any)
+  if (!flag) throw data
+}
 
 export const GetEnv = <T extends string | undefined = undefined>(
   key?: T,

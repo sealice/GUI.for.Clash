@@ -2,7 +2,7 @@ import { ref } from 'vue'
 
 import { IsStartup } from '@/bridge'
 import * as Stores from '@/stores'
-import { message, sleep } from '@/utils'
+import { message, sleep, updateTrayAndMenus } from '@/utils'
 
 import { handleLaunchApp } from './useAppLifecycle'
 
@@ -63,6 +63,7 @@ export const useAppBootstrap = () => {
 
     loading.value = false
     await kernelApiStore.initCoreState()
+    await updateTrayAndMenus().catch(showError)
     if (hostAction) {
       await handleLaunchApp([hostAction]).catch(showError)
     }

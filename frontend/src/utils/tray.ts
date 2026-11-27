@@ -2,7 +2,6 @@ import {
   Notify,
   RestartApp,
   EventsOn,
-  EventsOff,
   ShowMainWindow,
   UpdateTrayAndMenus,
 } from '@/bridge'
@@ -18,6 +17,7 @@ import {
   usePluginsStore,
   useAppStore,
 } from '@/stores'
+import { message } from './interaction'
 import {
   debounce,
   exitApp,
@@ -26,6 +26,27 @@ import {
   APP_TITLE,
   APP_VERSION,
 } from '@/utils'
+
+let menuItemHandlerMap: Recordable<() => unknown> = {}
+const pendingMenuActionEvents = new Set<string>()
+
+const executeMenuAction = (event: string) => {
+  const handler = menuItemHandlerMap[event]
+  if (!handler) {
+    if (pendingMenuActionEvents.size >= 32) {
+      pendingMenuActionEvents.delete(pendingMenuActionEvents.values().next().value!)
+    }
+    pendingMenuActionEvents.add(event)
+    return
+  }
+  try {
+    void Promise.resolve(handler()).catch(message.error)
+  } catch (error) {
+    message.error(error)
+  }
+}
+
+EventsOn('onMenuItemClick', executeMenuAction)
 
 const getTrayIcons = () => {
   const envStore = useEnvStore()
@@ -49,10 +70,7 @@ const getTrayIcons = () => {
 
 const generateUniqueEventsForMenu = (menus: App.MenuItem[]) => {
   const { t } = i18n.global
-  const MenuItemHandlerMap: Recordable<() => void> = {}
-
-  EventsOff('onMenuItemClick')
-  EventsOn('onMenuItemClick', (id) => MenuItemHandlerMap[id]?.())
+  const handlers: Recordable<() => unknown> = {}
 
   let index = 0
   function processMenu(menu: App.MenuItem) {
@@ -61,7 +79,7 @@ const generateUniqueEventsForMenu = (menus: App.MenuItem[]) => {
 
     if (event) {
       _menu.event = index + '_' + menu.text
-      MenuItemHandlerMap[_menu.event] = event as any
+      if (typeof event === 'function') handlers[_menu.event] = event
     }
 
     if (children && children.length > 0) {
@@ -72,8 +90,20 @@ const generateUniqueEventsForMenu = (menus: App.MenuItem[]) => {
     return _menu
   }
 
-  return menus.map(processMenu)
+  const translatedMenus = menus.map(processMenu)
+  menuItemHandlerMap = handlers
+  for (const event of pendingMenuActionEvents) {
+    pendingMenuActionEvents.delete(event)
+    if (!handlers[event]) {
+      message.error(`The tray action is no longer available: ${event}`)
+      continue
+    }
+    executeMenuAction(event)
+  }
+  return translatedMenus
 }
+
+export const dispatchTrayMenuEvent = (event: string) => executeMenuAction(event)
 
 const getTrayMenus = () => {
   const appStore = useAppStore()
@@ -180,12 +210,12 @@ const getTrayMenus = () => {
     {
       type: 'item',
       text: 'tray.showMainWindow',
-      hidden: envStore.env.os === OS.Windows,
+      hidden: envStore.env.os === OS.Windows || envStore.env.trayHostManaged,
       event: ShowMainWindow,
     },
     {
       type: 'separator',
-      hidden: envStore.env.os === OS.Windows,
+      hidden: envStore.env.os === OS.Windows || envStore.env.trayHostManaged,
     },
     {
       type: 'item',
@@ -323,12 +353,14 @@ const getTrayMenus = () => {
       type: 'item',
       text: 'tray.restart',
       tooltip: 'tray.restartTip',
+      hidden: envStore.env.trayHostManaged,
       event: () => RestartApp(envStore.env.isPrivileged),
     },
     {
       type: 'item',
       text: 'tray.exit',
       tooltip: 'tray.exitTip',
+      hidden: envStore.env.trayHostManaged,
       event: exitApp,
     },
   ]
@@ -348,5 +380,9 @@ export const updateTrayAndMenus = debounce(async () => {
 
   const [finalTray, finalMenus] = await pluginsStore.onTrayUpdateTrigger(tray, trayMenus)
 
-  await UpdateTrayAndMenus(finalTray, generateUniqueEventsForMenu(finalMenus) as any)
+  try {
+    await UpdateTrayAndMenus(finalTray, generateUniqueEventsForMenu(finalMenus) as any)
+  } catch (error) {
+    message.error(error)
+  }
 }, 500)

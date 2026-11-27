@@ -1,9 +1,9 @@
 package bridge
 
 import (
+	"fmt"
 	"log"
 	"os"
-	"sync"
 
 	"github.com/energye/systray"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -11,7 +11,6 @@ import (
 
 var (
 	trayHostManaged bool
-	trayUpdateLog   sync.Once
 )
 
 func SetTrayHostManaged(managed bool) {
@@ -70,38 +69,108 @@ func CreateHostTray(icon []byte, show, restart, exit func()) (trayStart, trayEnd
 	}, nil)
 }
 
-func (a *App) UpdateTray(tray TrayContent) {
+func (a *App) UpdateTray(tray TrayContent) FlagResult {
 	if trayHostManaged {
-		trayUpdateLog.Do(func() {
-			log.Printf("Dynamic tray updates are not available in the separate tray host yet")
-		})
-		return
+		return UpdateTrayFromGUI("update-tray", &tray, nil)
 	}
 	log.Printf("UpdateTray")
 	updateTray(a, tray)
+	return FlagResult{true, "Success"}
 }
 
-func (a *App) UpdateTrayMenus(menus []MenuItem) {
+func (a *App) UpdateTrayMenus(menus []MenuItem) FlagResult {
 	if trayHostManaged {
-		trayUpdateLog.Do(func() {
-			log.Printf("Dynamic tray updates are not available in the separate tray host yet")
-		})
-		return
+		return UpdateTrayFromGUI("update-tray-menus", nil, menus)
 	}
 	log.Printf("UpdateTrayMenus")
 	updateTrayMenus(a, menus)
+	return FlagResult{true, "Success"}
 }
 
-func (a *App) UpdateTrayAndMenus(tray TrayContent, menus []MenuItem) {
+func (a *App) UpdateTrayAndMenus(tray TrayContent, menus []MenuItem) FlagResult {
 	if trayHostManaged {
-		trayUpdateLog.Do(func() {
-			log.Printf("Dynamic tray updates are not available in the separate tray host yet")
-		})
-		return
+		return UpdateTrayFromGUI("update-tray-and-menus", &tray, menus)
 	}
 	log.Printf("UpdateTrayAndMenus")
 	updateTrayMenus(a, menus)
 	updateTray(a, tray)
+	return FlagResult{true, "Success"}
+}
+
+func UpdateHostTray(
+	icon []byte,
+	tray TrayContent,
+	menus []MenuItem,
+	dispatch func(string),
+	show, restart, exit func(),
+) error {
+	systray.ResetMenu()
+	addHostTrayActions(show, restart, exit)
+	for _, menu := range menus {
+		createHostMenuItem(menu, nil, dispatch)
+	}
+
+	if tray.Icon != "" {
+		data, err := os.ReadFile(resolvePath(tray.Icon))
+		if err != nil {
+			return fmt.Errorf("read tray icon %q: %w", tray.Icon, err)
+		}
+		systray.SetIcon(data)
+	} else {
+		systray.SetIcon(icon)
+	}
+	if tray.Title != "" {
+		systray.SetTitle(tray.Title)
+	}
+	if tray.Tooltip != "" {
+		systray.SetTooltip(tray.Tooltip)
+	}
+	return nil
+}
+
+func addHostTrayActions(show, restart, exit func()) {
+	add := func(title string, action func()) {
+		item := systray.AddMenuItem(title, title)
+		item.Click(action)
+	}
+	add("Show", show)
+	add("Restart", restart)
+	add("Exit", exit)
+}
+
+func createHostMenuItem(menu MenuItem, parent *systray.MenuItem, dispatch func(string)) {
+	if menu.Hidden {
+		return
+	}
+	if menu.Type == "separator" {
+		systray.AddSeparator()
+		return
+	}
+
+	checkable := Env.OS == "linux" && (menu.Checkable || menu.Checked)
+	var item *systray.MenuItem
+	if parent == nil {
+		if checkable {
+			item = systray.AddMenuItemCheckbox(menu.Text, menu.Tooltip, menu.Checked)
+		} else {
+			item = systray.AddMenuItem(menu.Text, menu.Tooltip)
+		}
+	} else if checkable {
+		item = parent.AddSubMenuItemCheckbox(menu.Text, menu.Tooltip, menu.Checked)
+	} else {
+		item = parent.AddSubMenuItem(menu.Text, menu.Tooltip)
+	}
+
+	if menu.Event != "" {
+		event := menu.Event
+		item.Click(func() { dispatch(event) })
+	}
+	if menu.Checked && !checkable {
+		item.Check()
+	}
+	for _, child := range menu.Children {
+		createHostMenuItem(child, item, dispatch)
+	}
 }
 
 func createMenuItem(menu MenuItem, a *App, parent *systray.MenuItem) {

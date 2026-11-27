@@ -95,6 +95,9 @@ func TestTrayHostStateSchedulesAndCancelsGUIExit(t *testing.T) {
 	if notification.Action != "exit-gui" {
 		t.Fatalf("notification action = %q, want exit-gui", notification.Action)
 	}
+	if err := json.NewEncoder(client).Encode(hostAcknowledgement{Version: hostProtocolVersion, OK: true}); err != nil {
+		t.Fatal(err)
+	}
 	state.unregisterGUI(server)
 
 	server, client = net.Pipe()

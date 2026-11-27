@@ -2,11 +2,17 @@ import { onUnmounted } from 'vue'
 
 import { EventsOn, ExitApp, RestartApp } from '@/bridge'
 import * as Stores from '@/stores'
-import { closeGUIWindow, exitApp, message, modal, sampleID } from '@/utils'
+import { closeGUIWindow, dispatchTrayMenuEvent, exitApp, message, modal, sampleID } from '@/utils'
 
 import CommandView from '@/components/_common/CommandView.vue'
 
 export const handleLaunchApp = async (args: string[]) => {
+  const menuEventPrefix = '--tray-menu-event='
+  const trayMenuEvent = args.find((arg) => arg.startsWith(menuEventPrefix))?.slice(menuEventPrefix.length)
+  if (trayMenuEvent) {
+    dispatchTrayMenuEvent(trayMenuEvent)
+  }
+
   const trayHostAction = args.find((arg) => arg.startsWith('--tray-host-action='))?.split('=')[1]
   if (trayHostAction === 'exit') {
     await exitApp(true)

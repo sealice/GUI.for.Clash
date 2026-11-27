@@ -227,3 +227,101 @@ func TestServeTrayHostConnectionStopsHostAfterAcknowledgement(t *testing.T) {
 		t.Fatal("host exit callback was not invoked")
 	}
 }
+
+func TestTrayHostMenuUpdateAndDispatchWithoutGUI(t *testing.T) {
+	state := newTrayHostState(t.TempDir(), trayHostConfig{GUIExitDelay: GUIExitDelayImmediate})
+	var gotTray TrayContent
+	var gotMenus []MenuItem
+	state.updateTray = func(tray TrayContent, menus []MenuItem) error {
+		gotTray = tray
+		gotMenus = menus
+		return nil
+	}
+	var launched []string
+	state.guiArgs = []string{"--tray-instance-id=abc"}
+	state.launchGUI = func(args []string) error {
+		launched = args
+		return nil
+	}
+
+	host, client := net.Pipe()
+	defer client.Close()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		serveTrayHostConnection(host, nil, nil, func() {}, state)
+	}()
+	request := hostRequest{
+		Version: hostProtocolVersion,
+		Action:  "update-tray-and-menus",
+		Tray:    &TrayContent{Tooltip: "running"},
+		Menus: []MenuItem{{
+			Type:  "item",
+			Text:  "Select",
+			Event: "3_Select",
+		}},
+	}
+	if err := json.NewEncoder(client).Encode(request); err != nil {
+		t.Fatal(err)
+	}
+	var response hostResponse
+	if err := json.NewDecoder(client).Decode(&response); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if !response.OK {
+		t.Fatalf("tray update failed: %s", response.Error)
+	}
+	if gotTray.Tooltip != "running" || len(gotMenus) != 1 || gotMenus[0].Event != "3_Select" {
+		t.Fatalf("unexpected updated tray state: tray=%#v menus=%#v", gotTray, gotMenus)
+	}
+
+	state.dispatchMenuAction("3_Select")
+	wantArgs := []string{"--tray-instance-id=abc", "--tray-menu-event=3_Select"}
+	if !reflect.DeepEqual(launched, wantArgs) {
+		t.Fatalf("GUI args = %#v, want %#v", launched, wantArgs)
+	}
+}
+
+func TestTrayHostRejectsInvalidTrayMenu(t *testing.T) {
+	if err := validateTrayMenu([]MenuItem{{Type: "unknown"}}, 0); err == nil {
+		t.Fatal("expected invalid tray menu item type to be rejected")
+	}
+	if err := validateTrayMenu([]MenuItem{{Type: "separator", Event: "event"}}, 0); err == nil {
+		t.Fatal("expected actions on separators to be rejected")
+	}
+}
+
+func TestTrayHostForwardsMenuActionToRegisteredGUI(t *testing.T) {
+	hostConn, guiConn := net.Pipe()
+	defer hostConn.Close()
+	defer guiConn.Close()
+
+	state := newTrayHostState(t.TempDir(), trayHostConfig{GUIExitDelay: GUIExitDelayImmediate})
+	state.registerGUI(hostConn)
+	dispatched := make(chan struct{})
+	go func() {
+		var notification hostNotification
+		if err := json.NewDecoder(guiConn).Decode(&notification); err != nil {
+			t.Errorf("read tray menu notification: %v", err)
+			return
+		}
+		if notification.Version != hostProtocolVersion || notification.Action != "menu-click" || notification.Event != "9_Select" {
+			t.Errorf("unexpected tray menu notification: %#v", notification)
+			return
+		}
+		if err := json.NewEncoder(guiConn).Encode(hostAcknowledgement{Version: hostProtocolVersion, OK: true}); err != nil {
+			t.Errorf("acknowledge tray menu notification: %v", err)
+			return
+		}
+		close(dispatched)
+	}()
+
+	state.dispatchMenuAction("9_Select")
+	select {
+	case <-dispatched:
+	case <-time.After(time.Second):
+		t.Fatal("Host did not forward the menu action")
+	}
+	state.unregisterGUI(hostConn)
+}
