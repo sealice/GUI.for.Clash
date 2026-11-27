@@ -93,10 +93,18 @@ func (a *App) ExitApp() {
 	runtime.Quit(a.Ctx)
 }
 
+func (a *App) RequestTrayHostExit() FlagResult {
+	log.Printf("RequestTrayHostExit")
+	return requestTrayHostExit()
+}
+
 func (a *App) RestartApp(admin bool) FlagResult {
 	log.Printf("RestartApp: %v", admin)
 	exePath := filepath.Join(Env.BasePath, Env.AppName)
 	args := append(slices.Clone(Env.Args), "--restart-from="+strconv.Itoa(os.Getpid()))
+	if Env.TrayInstanceID != "" {
+		args = append(args, "--tray-instance-id="+Env.TrayInstanceID)
+	}
 
 	// The new instance waits for this one to exit and release the single-instance lock
 	if err := startApp(exePath, args, admin); err != nil {
@@ -181,6 +189,7 @@ func initDataDir(dir string, portable bool) {
 
 func parseArgs(args []string) (dataDir string, portable bool, restartFrom int) {
 	Env.LaunchArgs = slices.Clone(args)
+	Env.TrayInstanceID = trayInstanceID(args)
 	fs := flag.NewFlagSet(Env.AppName, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&dataDir, "data-dir", "", "data directory")

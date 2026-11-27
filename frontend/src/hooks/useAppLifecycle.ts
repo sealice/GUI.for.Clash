@@ -1,12 +1,22 @@
 import { onUnmounted } from 'vue'
 
-import { EventsOn, WindowHide } from '@/bridge'
+import { EventsOn, RestartApp, WindowHide } from '@/bridge'
 import * as Stores from '@/stores'
 import { exitApp, message, modal, sampleID } from '@/utils'
 
 import CommandView from '@/components/_common/CommandView.vue'
 
 export const handleLaunchApp = async (args: string[]) => {
+  const trayHostAction = args.find((arg) => arg.startsWith('--tray-host-action='))?.split('=')[1]
+  if (trayHostAction === 'exit') {
+    await exitApp(true)
+    return
+  }
+  if (trayHostAction === 'restart') {
+    await RestartApp(Stores.useEnvStore().env.isPrivileged)
+    return
+  }
+
   const arg = args.find((a) => a.includes('://'))
   if (!arg) return
 

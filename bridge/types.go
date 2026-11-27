@@ -29,6 +29,7 @@ type EnvResult struct {
 
 	Args             []string                 `json:"args"`
 	LaunchArgs       []string                 `json:"launchArgs"`
+	TrayInstanceID   string                   `json:"-"`
 	WindowStartState options.WindowStartState `json:"-"`
 }
 

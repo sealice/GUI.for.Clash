@@ -16,6 +16,13 @@ export const RestartApp = async (admin: boolean) => {
 
 export const ExitApp = Bridge.ExitApp
 
+export const RequestTrayHostExit = async () => {
+  const { flag, data } = await Bridge.RequestTrayHostExit()
+  if (!flag) {
+    throw data
+  }
+}
+
 export const ShowMainWindow = Bridge.ShowMainWindow
 
 export const UpdateTray = Bridge.UpdateTray

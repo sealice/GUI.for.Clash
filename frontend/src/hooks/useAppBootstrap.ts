@@ -39,7 +39,12 @@ export const useAppBootstrap = () => {
       scheduledTasksStore.setupScheduledTasks(),
     ])
 
-    await handleLaunchApp(envStore.env.launchArgs).catch(showError)
+    const hostAction = envStore.env.launchArgs.find((arg) =>
+      arg.startsWith('--tray-host-action='),
+    )
+    await handleLaunchApp(
+      envStore.env.launchArgs.filter((arg) => !arg.startsWith('--tray-host-action=')),
+    ).catch(showError)
 
     const startTime = performance.now()
     percent.value = 20
@@ -57,7 +62,10 @@ export const useAppBootstrap = () => {
     await sleep(Math.max(0, MIN_SPLASH_DURATION - duration))
 
     loading.value = false
-    kernelApiStore.initCoreState()
+    await kernelApiStore.initCoreState()
+    if (hostAction) {
+      await handleLaunchApp([hostAction]).catch(showError)
+    }
   }
 
   initialize().catch(showError)

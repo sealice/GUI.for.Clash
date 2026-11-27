@@ -105,7 +105,7 @@ func TestServeTrayHostConnectionLaunchesGUI(t *testing.T) {
 		serveTrayHostConnection(host, nil, func(args []string) error {
 			launched = args
 			return nil
-		})
+		}, func() {})
 	}()
 
 	if err := json.NewEncoder(client).Encode(hostRequest{
@@ -140,7 +140,7 @@ func TestServeTrayHostConnectionRejectsUnsupportedActions(t *testing.T) {
 		serveTrayHostConnection(host, nil, func([]string) error {
 			t.Error("unsupported action must not launch the GUI")
 			return nil
-		})
+		}, func() {})
 	}()
 	if err := json.NewEncoder(client).Encode(hostRequest{Version: hostProtocolVersion, Action: "quit"}); err != nil {
 		t.Fatal(err)
@@ -152,5 +152,78 @@ func TestServeTrayHostConnectionRejectsUnsupportedActions(t *testing.T) {
 	<-done
 	if response.OK || response.Error != "unsupported action" {
 		t.Fatalf("unexpected response: %#v", response)
+	}
+}
+
+func TestServeTrayHostConnectionRoutesTrayActions(t *testing.T) {
+	tests := []struct {
+		action  string
+		wantArg string
+	}{
+		{action: "restart-gui", wantArg: "--tray-host-action=restart"},
+		{action: "exit-app", wantArg: "--tray-host-action=exit"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.action, func(t *testing.T) {
+			host, client := net.Pipe()
+			defer client.Close()
+
+			var launched []string
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				serveTrayHostConnection(host, []string{"--tray-instance-id=abc"}, func(args []string) error {
+					launched = args
+					return nil
+				}, func() {})
+			}()
+			if err := json.NewEncoder(client).Encode(hostRequest{Version: hostProtocolVersion, Action: test.action}); err != nil {
+				t.Fatal(err)
+			}
+			var response hostResponse
+			if err := json.NewDecoder(client).Decode(&response); err != nil {
+				t.Fatal(err)
+			}
+			<-done
+			if !response.OK {
+				t.Fatalf("tray action failed: %s", response.Error)
+			}
+			want := []string{"--tray-instance-id=abc", test.wantArg}
+			if !reflect.DeepEqual(launched, want) {
+				t.Fatalf("launched args = %#v, want %#v", launched, want)
+			}
+		})
+	}
+}
+
+func TestServeTrayHostConnectionStopsHostAfterAcknowledgement(t *testing.T) {
+	host, client := net.Pipe()
+	defer client.Close()
+
+	quit := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		serveTrayHostConnection(host, nil, func([]string) error {
+			t.Error("exit-host must not launch GUI")
+			return nil
+		}, func() { close(quit) })
+	}()
+	if err := json.NewEncoder(client).Encode(hostRequest{Version: hostProtocolVersion, Action: "exit-host"}); err != nil {
+		t.Fatal(err)
+	}
+	var response hostResponse
+	if err := json.NewDecoder(client).Decode(&response); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if !response.OK {
+		t.Fatalf("host exit request failed: %s", response.Error)
+	}
+	select {
+	case <-quit:
+	default:
+		t.Fatal("host exit callback was not invoked")
 	}
 }

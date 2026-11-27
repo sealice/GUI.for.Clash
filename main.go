@@ -8,7 +8,6 @@ import (
 	"guiforcores/bridge"
 	"log"
 	"os"
-	"time"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/logger"
@@ -34,7 +33,11 @@ func main() {
 	args := os.Args[1:]
 
 	if bridge.IsTrayHost(args) {
-		if err := bridge.RunTrayHost(args); err != nil {
+		trayIcon := icon
+		if bridge.Env.OS == "linux" {
+			trayIcon = appIcon
+		}
+		if err := bridge.RunTrayHost(args, trayIcon); err != nil {
 			log.Printf("Tray host stopped: %v", err)
 			os.Exit(1)
 		}
@@ -42,7 +45,7 @@ func main() {
 	}
 
 	if os.Getenv("devserver") != "" || os.Getenv("frontenddevserverurl") != "" {
-		runGUI(app)
+		runGUI(app, true)
 		return
 	}
 
@@ -54,15 +57,19 @@ func main() {
 		return
 	}
 
-	runGUI(app)
+	bridge.SetTrayHostManaged(true)
+	runGUI(app, false)
 }
 
-func runGUI(app *bridge.App) {
+func runGUI(app *bridge.App, standaloneTray bool) {
 	trayIcon := icon
 	if bridge.Env.OS == "linux" {
 		trayIcon = appIcon
 	}
-	trayStart, trayEnd := bridge.CreateTray(app, trayIcon)
+	var trayStart, trayEnd func()
+	if standaloneTray {
+		trayStart, trayEnd = bridge.CreateTray(app, trayIcon)
+	}
 	// Create application with options
 	err := wails.Run(&options.App{
 		MinWidth:         600,
@@ -107,10 +114,7 @@ func runGUI(app *bridge.App) {
 		},
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId: func() string {
-				if bridge.Config.MultipleInstance {
-					return time.Now().String()
-				}
-				sum := sha256.Sum256([]byte(bridge.Env.DataDir))
+				sum := sha256.Sum256([]byte(bridge.Env.DataDir + "\x00" + bridge.Env.TrayInstanceID))
 				return bridge.Env.AppId + "-" + hex.EncodeToString(sum[:8])
 			}(),
 			OnSecondInstanceLaunch: func(data options.SecondInstanceData) {
@@ -121,11 +125,15 @@ func runGUI(app *bridge.App) {
 		OnStartup: func(ctx context.Context) {
 			app.Ctx = ctx
 			runtime.InitializeNotifications(ctx)
-			trayStart()
+			if trayStart != nil {
+				trayStart()
+			}
 		},
 		OnBeforeClose: func(ctx context.Context) (prevent bool) {
 			if !bridge.Env.PreventExit {
-				trayEnd()
+				if trayEnd != nil {
+					trayEnd()
+				}
 				runtime.CleanupNotifications(ctx)
 				return false
 			}

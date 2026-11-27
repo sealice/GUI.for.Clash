@@ -56,6 +56,8 @@ export function ReadFile(arg1:string,arg2:bridge.IOOptions):Promise<bridge.FlagR
 
 export function RemoveFile(arg1:string):Promise<bridge.FlagResult>;
 
+export function RequestTrayHostExit():Promise<bridge.FlagResult>;
+
 export function Requests(arg1:string,arg2:string,arg3:Record<string, string>,arg4:string,arg5:bridge.RequestOptions):Promise<bridge.HTTPResult>;
 
 export function RestartApp(arg1:boolean):Promise<bridge.FlagResult>;

@@ -110,6 +110,10 @@ export function RemoveFile(arg1) {
   return window['go']['bridge']['App']['RemoveFile'](arg1);
 }
 
+export function RequestTrayHostExit() {
+  return window['go']['bridge']['App']['RequestTrayHostExit']();
+}
+
 export function Requests(arg1, arg2, arg3, arg4, arg5) {
   return window['go']['bridge']['App']['Requests'](arg1, arg2, arg3, arg4, arg5);
 }

@@ -9,6 +9,7 @@ import {
   GetEnv,
   GetSystemProxy,
   ReadFile,
+  RequestTrayHostExit,
   RemoveFile,
   WindowReloadApp,
   WriteFile,
@@ -357,7 +358,7 @@ export const reloadApp = async () => {
   destroy()
 }
 
-export const exitApp = async () => {
+export const exitApp = async (exitTrayHost = false) => {
   const { t } = i18n.global
   const appStore = useAppStore()
   const envStore = useEnvStore()
@@ -367,6 +368,13 @@ export const exitApp = async () => {
 
   appStore.isAppExiting = true
 
+  const finishExit = async () => {
+    if (exitTrayHost) {
+      await RequestTrayHostExit()
+    }
+    await ExitApp()
+  }
+
   let timedout = false
   const { destroy } = message.info('titlebar.exitPending', 10 * 60 * 1000)
 
@@ -374,7 +382,7 @@ export const exitApp = async () => {
     timedout = true
     appStore.isAppExiting = false
     destroy()
-    confirm('Warning', t('titlebar.exitTimeout')).then(ExitApp)
+    confirm('Warning', t('titlebar.exitTimeout')).then(finishExit).catch(message.error)
   }, 10_000)
 
   try {
@@ -387,11 +395,11 @@ export const exitApp = async () => {
     await pluginsStore.onShutdownTrigger()
     if (!timedout) {
       clearTimeout(timeoutId)
-      ExitApp()
+      await finishExit()
     }
   } catch (err: any) {
     clearTimeout(timeoutId)
-    confirm('Error', t('titlebar.exitError', { reason: err })).then(ExitApp)
+    confirm('Error', t('titlebar.exitError', { reason: err })).then(finishExit).catch(message.error)
   }
 
   appStore.isAppExiting = false

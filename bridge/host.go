@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -63,12 +64,16 @@ func hostEndpointName(dataDir, instanceID string) string {
 }
 
 func ShowOrStartTrayHost(args []string) error {
+	instanceID := trayInstanceID(args)
 	args = stripTrayInstanceIDArgs(stripProcessRoleArgs(args))
-	if Config.MultipleInstance {
-		instanceID, err := newTrayInstanceID()
+	if Config.MultipleInstance && instanceID == "" {
+		var err error
+		instanceID, err = newTrayInstanceID()
 		if err != nil {
 			return fmt.Errorf("create tray host instance ID: %w", err)
 		}
+	}
+	if instanceID != "" {
 		args = append(args, "--tray-instance-id="+instanceID)
 	}
 	request := hostRequest{
@@ -77,7 +82,7 @@ func ShowOrStartTrayHost(args []string) error {
 		Args:    args,
 	}
 
-	if !Config.MultipleInstance {
+	if !Config.MultipleInstance || trayInstanceID(args) != "" {
 		connected, err := requestTrayHost(request, 250*time.Millisecond)
 		if connected {
 			return err
@@ -155,7 +160,7 @@ func newTrayInstanceID() (string, error) {
 	return hex.EncodeToString(id[:]), nil
 }
 
-func RunTrayHost(args []string) error {
+func RunTrayHost(args []string, icon []byte) error {
 	listener, release, err := listenTrayHost(Env.DataDir, trayInstanceID(args))
 	if err != nil {
 		return fmt.Errorf("start tray host listener: %w", err)
@@ -168,20 +173,56 @@ func RunTrayHost(args []string) error {
 	if err != nil {
 		return fmt.Errorf("resolve application executable: %w", err)
 	}
+	instanceID := trayInstanceID(args)
+	quitHost := make(chan struct{})
+	var quitOnce sync.Once
+	stopHost := func() {
+		quitOnce.Do(func() { close(quitHost) })
+	}
+	launchGUI := func(args []string) error {
+		processArgs := append(stripProcessRoleArgs(args), "--tray-gui")
+		if instanceID != "" && trayInstanceID(processArgs) == "" {
+			processArgs = append(processArgs, "--tray-instance-id="+instanceID)
+		}
+		return startApp(executable, processArgs, Env.IsPrivileged)
+	}
+	runGUIAction := func(action string) {
+		args := slices.Clone(guiArgs)
+		if action != "" {
+			args = append(args, "--tray-host-action="+action)
+		}
+		if err := launchGUI(args); err != nil {
+			log.Printf("Failed to handle tray action %q: %v", action, err)
+		}
+	}
+	trayStart, trayEnd := CreateHostTray(icon,
+		func() { runGUIAction("") },
+		func() { runGUIAction("restart") },
+		func() { runGUIAction("exit") },
+	)
+	trayStart()
+	defer trayEnd()
+
+	go func() {
+		<-quitHost
+		_ = listener.Close()
+	}()
 
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
+			select {
+			case <-quitHost:
+				return nil
+			default:
+			}
 			return fmt.Errorf("accept tray host connection: %w", err)
 		}
-		go serveTrayHostConnection(conn, guiArgs, func(args []string) error {
-			processArgs := append(stripProcessRoleArgs(args), "--tray-gui")
-			return startApp(executable, processArgs, Env.IsPrivileged)
-		})
+		go serveTrayHostConnection(conn, guiArgs, launchGUI, stopHost)
 	}
 }
 
-func serveTrayHostConnection(conn net.Conn, defaultArgs []string, launchGUI func([]string) error) {
+func serveTrayHostConnection(conn net.Conn, defaultArgs []string, launchGUI func([]string) error, quitHost func()) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(hostRequestTimeout))
 
@@ -194,21 +235,47 @@ func serveTrayHostConnection(conn net.Conn, defaultArgs []string, launchGUI func
 		writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: "unsupported protocol version"})
 		return
 	}
-	if request.Action != "show-gui" {
+	switch request.Action {
+	case "show-gui", "restart-gui", "exit-app":
+		args := request.Args
+		if len(args) == 0 {
+			args = defaultArgs
+		}
+		if request.Action == "restart-gui" || request.Action == "exit-app" {
+			action := "restart"
+			if request.Action == "exit-app" {
+				action = "exit"
+			}
+			args = append(slices.Clone(args), "--tray-host-action="+action)
+		}
+		if err := launchGUI(stripProcessRoleArgs(args)); err != nil {
+			log.Printf("Failed to start GUI: %v", err)
+			writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: err.Error()})
+			return
+		}
+		writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, OK: true})
+	case "exit-host":
+		writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, OK: true})
+		quitHost()
+	default:
 		writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: "unsupported action"})
-		return
 	}
+}
 
-	args := request.Args
-	if len(args) == 0 {
-		args = defaultArgs
+func requestTrayHostExit() FlagResult {
+	request := hostRequest{
+		Version: hostProtocolVersion,
+		Action:  "exit-host",
+		Args:    []string{"--tray-instance-id=" + trayInstanceID(Env.LaunchArgs)},
 	}
-	if err := launchGUI(stripProcessRoleArgs(args)); err != nil {
-		log.Printf("Failed to start GUI: %v", err)
-		writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: err.Error()})
-		return
+	connected, err := requestTrayHost(request, hostRequestTimeout)
+	if err != nil {
+		return FlagResult{false, err.Error()}
 	}
-	writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, OK: true})
+	if !connected {
+		return FlagResult{false, "tray host is not available"}
+	}
+	return FlagResult{true, "Success"}
 }
 
 func writeHostResponse(conn net.Conn, response hostResponse) {

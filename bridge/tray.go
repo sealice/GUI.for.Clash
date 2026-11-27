@@ -3,10 +3,20 @@ package bridge
 import (
 	"log"
 	"os"
+	"sync"
 
 	"github.com/energye/systray"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
+
+var (
+	trayHostManaged bool
+	trayUpdateLog   sync.Once
+)
+
+func SetTrayHostManaged(managed bool) {
+	trayHostManaged = managed
+}
 
 func CreateTray(a *App, icon []byte) (trayStart, trayEnd func()) {
 	return systray.RunWithExternalLoop(func() {
@@ -34,17 +44,60 @@ func CreateTray(a *App, icon []byte) (trayStart, trayEnd func()) {
 	}, nil)
 }
 
+func CreateHostTray(icon []byte, show, restart, exit func()) (trayStart, trayEnd func()) {
+	return systray.RunWithExternalLoop(func() {
+		systray.SetIcon(icon)
+		systray.SetTooltip("GUI.for.Cores")
+
+		systray.SetOnRClick(func(menu systray.IMenu) { menu.ShowMenu() })
+		systray.SetOnClick(func(menu systray.IMenu) {
+			if Env.OS == "darwin" {
+				menu.ShowMenu()
+			} else {
+				show()
+			}
+		})
+
+		addClickMenuItem := func(title, tooltip string, action func()) {
+			item := systray.AddMenuItem(title, tooltip)
+			item.Click(action)
+		}
+
+		addClickMenuItem("Show", "Show", show)
+		addClickMenuItem("Restart", "Restart", restart)
+		addClickMenuItem("Exit", "Exit", exit)
+	}, nil)
+}
+
 func (a *App) UpdateTray(tray TrayContent) {
+	if trayHostManaged {
+		trayUpdateLog.Do(func() {
+			log.Printf("Dynamic tray updates are not available in the separate tray host yet")
+		})
+		return
+	}
 	log.Printf("UpdateTray")
 	updateTray(a, tray)
 }
 
 func (a *App) UpdateTrayMenus(menus []MenuItem) {
+	if trayHostManaged {
+		trayUpdateLog.Do(func() {
+			log.Printf("Dynamic tray updates are not available in the separate tray host yet")
+		})
+		return
+	}
 	log.Printf("UpdateTrayMenus")
 	updateTrayMenus(a, menus)
 }
 
 func (a *App) UpdateTrayAndMenus(tray TrayContent, menus []MenuItem) {
+	if trayHostManaged {
+		trayUpdateLog.Do(func() {
+			log.Printf("Dynamic tray updates are not available in the separate tray host yet")
+		})
+		return
+	}
 	log.Printf("UpdateTrayAndMenus")
 	updateTrayMenus(a, menus)
 	updateTray(a, tray)
