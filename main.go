@@ -6,6 +6,8 @@ import (
 	"embed"
 	"encoding/hex"
 	"guiforcores/bridge"
+	"log"
+	"os"
 	"time"
 
 	"github.com/wailsapp/wails/v2"
@@ -29,13 +31,38 @@ var appIcon []byte
 
 func main() {
 	app := bridge.CreateApp(assets)
+	args := os.Args[1:]
 
+	if bridge.IsTrayHost(args) {
+		if err := bridge.RunTrayHost(args); err != nil {
+			log.Printf("Tray host stopped: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	if os.Getenv("devserver") != "" || os.Getenv("frontenddevserverurl") != "" {
+		runGUI(app)
+		return
+	}
+
+	if !bridge.IsTrayGUI(args) {
+		if err := bridge.ShowOrStartTrayHost(args); err != nil {
+			log.Printf("Failed to start GUI through tray host: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	runGUI(app)
+}
+
+func runGUI(app *bridge.App) {
 	trayIcon := icon
 	if bridge.Env.OS == "linux" {
 		trayIcon = appIcon
 	}
 	trayStart, trayEnd := bridge.CreateTray(app, trayIcon)
-
 	// Create application with options
 	err := wails.Run(&options.App{
 		MinWidth:         600,
