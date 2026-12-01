@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	goruntime "runtime"
 
 	"github.com/energye/systray"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -44,8 +45,11 @@ func CreateTray(a *App, icon []byte) (trayStart, trayEnd func()) {
 	}, nil)
 }
 
-func CreateHostTray(icon []byte, show, restart, exit func()) (trayStart, trayEnd func()) {
-	return systray.RunWithExternalLoop(func() {
+func RunHostTray(icon []byte, show, restart, exit func()) {
+	goruntime.LockOSThread()
+	defer goruntime.UnlockOSThread()
+
+	systray.Run(func() {
 		systray.SetIcon(icon)
 		systray.SetTooltip("GUI.for.Cores")
 

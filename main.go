@@ -8,6 +8,7 @@ import (
 	"guiforcores/bridge"
 	"log"
 	"os"
+	goruntime "runtime"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/logger"
@@ -29,10 +30,15 @@ var icon []byte
 var appIcon []byte
 
 func main() {
-	app := bridge.CreateApp(assets)
 	args := os.Args[1:]
+	isTrayHost := bridge.IsTrayHost(args)
+	if isTrayHost {
+		goruntime.LockOSThread()
+		defer goruntime.UnlockOSThread()
+	}
+	app := bridge.CreateApp(assets)
 
-	if bridge.IsTrayHost(args) {
+	if isTrayHost {
 		trayIcon := icon
 		if bridge.Env.OS == "linux" {
 			trayIcon = appIcon
@@ -139,6 +145,11 @@ func runGUI(app *bridge.App, standaloneTray bool) {
 			}
 			if trayStart != nil {
 				trayStart()
+			}
+		},
+		OnDomReady: func(ctx context.Context) {
+			if bridge.Env.WindowStartState != options.Minimised {
+				runtime.WindowShow(ctx)
 			}
 		},
 		OnBeforeClose: func(ctx context.Context) (prevent bool) {

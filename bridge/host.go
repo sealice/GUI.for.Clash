@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/energye/systray"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"gopkg.in/yaml.v3"
 )
@@ -533,12 +534,6 @@ func RunTrayHost(args []string, icon []byte) (runErr error) {
 			log.Printf("Failed to handle tray action %q: %v", action, err)
 		}
 	}
-	trayStart, trayEnd := CreateHostTray(icon,
-		func() { runGUIAction("") },
-		func() { runGUIAction("restart") },
-		func() { runGUIAction("exit") },
-	)
-	trayStart()
 	state.trayMu.Lock()
 	state.updateTray = func(tray TrayContent, menus []MenuItem) error {
 		return UpdateHostTray(
@@ -557,24 +552,54 @@ func RunTrayHost(args []string, icon []byte) (runErr error) {
 			runErr = errors.Join(runErr, fmt.Errorf("clean up core services during tray host shutdown: %w", err))
 		}
 	}()
-	defer trayEnd()
 
+	acceptErr := make(chan error, 1)
 	go func() {
-		<-quitHost
-		_ = listener.Close()
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				select {
+				case <-quitHost:
+					return
+				default:
+				}
+				acceptErr <- fmt.Errorf("accept tray host connection: %w", err)
+				return
+			}
+			go serveTrayHostConnection(conn, guiArgs, launchGUI, stopHost, state)
+		}
 	}()
 
-	for {
-		conn, err := listener.Accept()
-		if err != nil {
-			select {
-			case <-quitHost:
-				return nil
-			default:
-			}
-			return fmt.Errorf("accept tray host connection: %w", err)
+	hostDone := make(chan error, 1)
+	go func() {
+		var hostErr error
+		select {
+		case <-quitHost:
+		case hostErr = <-acceptErr:
+			stopHost()
 		}
-		go serveTrayHostConnection(conn, guiArgs, launchGUI, stopHost, state)
+		_ = listener.Close()
+		systray.Quit()
+		hostDone <- hostErr
+	}()
+
+	RunHostTray(icon,
+		func() { runGUIAction("") },
+		func() { runGUIAction("restart") },
+		func() { runGUIAction("exit") },
+	)
+	select {
+	case err := <-hostDone:
+		return err
+	default:
+	}
+	select {
+	case <-quitHost:
+		return <-hostDone
+	default:
+		stopHost()
+		_ = listener.Close()
+		return errors.Join(errors.New("tray host event loop stopped unexpectedly"), <-hostDone)
 	}
 }
 

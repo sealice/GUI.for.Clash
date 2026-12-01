@@ -159,6 +159,15 @@
 - Host 退出时读取当前 `user.yaml` 的核心关闭、代理和 DNS 选项；仅当 `closeKernelOnExit` 开启且存在核心 PID 记录时才处理服务。Host 校验 PID 对应进程名以 `mihomo` 开头，再发送平台退出信号并最多等待 5 秒；随后按 `autoSetSystemProxy` / `autoSetSystemDNS` 执行清理。异常配置、进程检查或清理失败会返回错误，不会无条件终止未知进程。
 - 新增 Host 菜单更新/动作分发、无效菜单拒绝、Host 服务退出配置解析与 PID 校验测试；GUI 离线菜单操作、菜单动作事件的竞态通过启动顺序和待处理事件队列处理。
 
+### Windows 首次显示诊断（2026-12-01）
+
+- 观察到 Tray Host 与 `--tray-gui` 进程均存活，GUI 的 Wails 窗口初始为隐藏状态；WebView2 渲染进程已启动，前端页面可正常渲染。当前 `windowStartState` 为 `normal`，启动参数未指定最小化。
+- 再次通过应用常规启动入口后，Host 复用了已有 GUI 并显示窗口；这验证了 Host 的 GUI 显示/单实例转发通路，但说明首次 GUI 加载时窗口显示仍需兜底。
+- 增加 Wails `OnDomReady` 显示保护：非最小化启动时主动显示窗口；`minimised` 仍保持隐藏启动。
+- 后续手工测试确认托盘图标左右键均无反应。排查 Windows systray 实现后发现，`RunWithExternalLoop` 在调用线程创建托盘 HWND，却在另一个锁定 OS 线程运行消息循环；Windows 发往 HWND 的通知消息无法由该循环线程接收。
+- Host 改为在锁定的 OS 线程中调用 `systray.Run`，使 HWND 创建与 Windows 消息循环保持在同一线程；IPC accept 循环改为后台 goroutine。Host 在 `main` 入口处提前锁定线程，以保留 Windows 消息泵要求并兼容 macOS 主线程约束。
+- 代码改动需重新构建并重启 Host 后验证；物理点击托盘图标、左右键菜单及 GUI 显示仍待确认。
+
 ### 尚未达到的完整服务所有权验收
 
 - 核心启动仍需 GUI 生成配置并执行插件钩子；Host 没有独立的运行期状态监控、核心重启控制或崩溃恢复。菜单动作会在必要时拉起 GUI 完成操作。
