@@ -133,6 +133,15 @@ export const useAppSettingsStore = defineStore('app-settings', () => {
     WriteFile(UserFilePath, config)
   }, 500)
 
+  const flushAppSettings = async () => {
+    saveAppSettings.cancel()
+    const config = stringify(app.value)
+    if (latestUserSettings !== config) {
+      await WriteFile(UserFilePath, config)
+      latestUserSettings = config
+    }
+  }
+
   const setupAppSettings = async () => {
     const data = await ignoredError(ReadFile, UserFilePath)
     let settings: App.AppSettings
@@ -362,5 +371,5 @@ export const useAppSettingsStore = defineStore('app-settings', () => {
     setSystemDNS,
   )
 
-  return { setupAppSettings, app, themeMode, systemTitleBarOnStartup }
+  return { setupAppSettings, app, themeMode, systemTitleBarOnStartup, flushAppSettings }
 })

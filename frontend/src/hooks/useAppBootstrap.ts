@@ -43,8 +43,16 @@ export const useAppBootstrap = () => {
     const hostAction = launchArgs.find((arg) =>
       arg.startsWith('--tray-host-action='),
     )
-    const isTrayActionStartup =
-      Boolean(hostAction) || launchArgs.some((arg) => arg.startsWith('--tray-menu-event='))
+    const isTrayMenuActionStartup = launchArgs.some((arg) =>
+      arg.startsWith('--tray-menu-event='),
+    )
+    const isTrayActionStartup = Boolean(hostAction) || isTrayMenuActionStartup
+    if (
+      isTrayMenuActionStartup ||
+      launchArgs.includes('--window-start-state=minimised')
+    ) {
+      Stores.useAppStore().isGUIInBackground = true
+    }
     await handleLaunchApp(
       launchArgs.filter((arg) => !arg.startsWith('--tray-host-action=')),
     ).catch(showError)

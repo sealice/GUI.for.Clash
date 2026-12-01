@@ -59,7 +59,16 @@ export const useAppLifecycle = () => {
   const appStore = Stores.useAppStore()
   let commandModal: ReturnType<typeof modal> | undefined
 
-  const offLaunchApp = EventsOn('onLaunchApp', handleLaunchApp)
+  const offLaunchApp = EventsOn('onLaunchApp', (args: string[]) => {
+    appStore.isGUIInBackground = false
+    return handleLaunchApp(args)
+  })
+  const offGUIHidden = EventsOn('onGUIHidden', () => {
+    appStore.isGUIInBackground = true
+  })
+  const offGUIShown = EventsOn('onGUIShown', () => {
+    appStore.isGUIInBackground = false
+  })
 
   const offBeforeExitApp = EventsOn('onBeforeExitApp', async () => {
     await closeGUIWindow()
@@ -67,6 +76,14 @@ export const useAppLifecycle = () => {
 
   const offExitApp = EventsOn('onExitApp', () => exitApp())
   const offTrayHostExitGUI = EventsOn('onTrayHostExitGUI', () => ExitApp())
+  const offTrayBackgroundMenuActionComplete = EventsOn(
+    'onTrayBackgroundMenuActionComplete',
+    () => {
+      if (appStore.isGUIInBackground) {
+        void closeGUIWindow()
+      }
+    },
+  )
 
   const handleKeydown = (event: KeyboardEvent) => {
     if (((event.ctrlKey && event.shiftKey) || event.metaKey) && event.code === 'KeyP') {
@@ -103,9 +120,12 @@ export const useAppLifecycle = () => {
 
   onUnmounted(() => {
     offLaunchApp()
+    offGUIHidden()
+    offGUIShown()
     offBeforeExitApp()
     offExitApp()
     offTrayHostExitGUI()
+    offTrayBackgroundMenuActionComplete()
     window.removeEventListener('keydown', handleKeydown)
   })
 }

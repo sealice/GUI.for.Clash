@@ -75,7 +75,9 @@ func TestShouldStartHidden(t *testing.T) {
 		{name: "configured startup minimization", minimiseOnStartup: true, want: true},
 		{name: "tray show overrides configured startup minimization", args: []string{"--tray-host-action=show"}, minimiseOnStartup: true},
 		{name: "tray show overrides legacy minimized startup", args: []string{"--tray-host-action=show"}, windowStartState: options.Minimised},
-		{name: "tray menu action overrides configured startup minimization", args: []string{"--tray-menu-event=core.start"}, minimiseOnStartup: true},
+		{name: "tray menu action starts hidden without startup setting", args: []string{"--tray-menu-event=core.start"}, want: true},
+		{name: "tray menu action starts hidden with startup setting", args: []string{"--tray-menu-event=core.start"}, minimiseOnStartup: true, want: true},
+		{name: "tray app exit starts hidden", args: []string{"--tray-host-action=exit"}, want: true},
 		{name: "legacy startup state remains hidden", windowStartState: options.Minimised, want: true},
 	}
 

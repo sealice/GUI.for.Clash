@@ -1,4 +1,5 @@
 import {
+  EventsEmit,
   Notify,
   RestartApp,
   EventsOn,
@@ -29,6 +30,8 @@ import {
 
 let menuItemHandlerMap: Recordable<() => unknown> = {}
 const pendingMenuActionEvents = new Set<string>()
+let queuedMenuActions = 0
+let menuActionQueue: Promise<unknown> = Promise.resolve()
 
 const executeMenuAction = (event: string) => {
   const handler = menuItemHandlerMap[event]
@@ -39,11 +42,26 @@ const executeMenuAction = (event: string) => {
     pendingMenuActionEvents.add(event)
     return
   }
-  try {
-    void Promise.resolve(handler()).catch(message.error)
-  } catch (error) {
-    message.error(error)
-  }
+  queuedMenuActions += 1
+  menuActionQueue = menuActionQueue
+    .then(() => handler())
+    .catch(message.error)
+    .finally(async () => {
+      queuedMenuActions -= 1
+      if (
+        queuedMenuActions === 0 &&
+        useEnvStore().env.trayHostManaged &&
+        useAppStore().isGUIInBackground
+      ) {
+        try {
+          await useAppSettingsStore().flushAppSettings()
+        } catch (error) {
+          message.error(error)
+        }
+        if (queuedMenuActions !== 0 || !useAppStore().isGUIInBackground) return
+        EventsEmit('onTrayBackgroundMenuActionComplete')
+      }
+    })
 }
 
 EventsOn('onMenuItemClick', executeMenuAction)
@@ -195,11 +213,10 @@ const getTrayMenus = () => {
           return {
             type: 'item',
             text,
-            event: () => {
+            event: () =>
               pluginsStore.manualTrigger(id, event as any).catch((err: any) => {
                 Notify('Error', err.message || err)
-              })
-            },
+              }),
           }
         }),
       }

@@ -248,6 +248,14 @@ func shouldStartHidden(args []string, windowStartState options.WindowStartState,
 	if slices.Contains(args, "--tray-host-action=show") {
 		return false
 	}
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "--tray-menu-event=") {
+			return true
+		}
+		if arg == "--tray-host-action=exit" {
+			return true
+		}
+	}
 	if windowStartState == options.Minimised {
 		return true
 	}
@@ -255,7 +263,7 @@ func shouldStartHidden(args []string, windowStartState options.WindowStartState,
 		return false
 	}
 	for _, arg := range args {
-		if strings.HasPrefix(arg, "--tray-host-action=") || strings.HasPrefix(arg, "--tray-menu-event=") {
+		if strings.HasPrefix(arg, "--tray-host-action=") {
 			return false
 		}
 	}
@@ -283,9 +291,11 @@ func createMacOSMenus(app *App) {
 	appMenu := app.AppMenu.AddSubmenu("App")
 	appMenu.AddText("Show", keys.CmdOrCtrl("s"), func(_ *menu.CallbackData) {
 		runtime.WindowShow(app.Ctx)
+		runtime.EventsEmit(app.Ctx, "onGUIShown")
 	})
 	appMenu.AddText("Hide", keys.CmdOrCtrl("h"), func(_ *menu.CallbackData) {
 		runtime.WindowHide(app.Ctx)
+		runtime.EventsEmit(app.Ctx, "onGUIHidden")
 	})
 	appMenu.AddSeparator()
 	appMenu.AddText("Quit", keys.CmdOrCtrl("q"), func(_ *menu.CallbackData) {

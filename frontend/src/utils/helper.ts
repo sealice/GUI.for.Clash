@@ -415,6 +415,7 @@ export const closeGUIWindow = async () => {
     try {
       const delay = await RequestGUIWindowClose()
       envStore.env.guiExitDelay = delay
+      useAppStore().isGUIInBackground = true
       if (delay === 'immediate') {
         await ExitApp()
       } else {
@@ -428,6 +429,7 @@ export const closeGUIWindow = async () => {
   if (appSettings.app.exitOnClose) {
     await exitApp()
   } else {
+    useAppStore().isGUIInBackground = true
     WindowHide()
   }
 }

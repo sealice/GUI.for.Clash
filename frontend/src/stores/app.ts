@@ -34,6 +34,7 @@ import { useEnvStore } from './env'
 export const useAppStore = defineStore('app', () => {
   const isAppExiting = ref(false)
   const isAppReloading = ref(false)
+  const isGUIInBackground = ref(false)
 
   /* Global Menu */
   const menuShow = ref(false)
@@ -251,6 +252,7 @@ export const useAppStore = defineStore('app', () => {
   return {
     isAppExiting,
     isAppReloading,
+    isGUIInBackground,
     menuShow,
     menuPosition,
     menuList,
