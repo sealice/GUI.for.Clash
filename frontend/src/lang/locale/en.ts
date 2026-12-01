@@ -791,6 +791,13 @@ export default {
     restartTip: 'Restart App',
     exit: 'Exit',
     exitTip: 'Exit App',
+    status: {
+      systemProxy: 'System Proxy: {state}',
+      tunMode: 'TUN Mode: {state}',
+      currentProfile: 'Current Profile: {name}',
+      on: 'On',
+      off: 'Off',
+    },
     proxyGroup: 'Proxy Group',
     setSystemProxy: 'Set System Proxy',
     clearSystemProxy: 'Clear System Proxy',

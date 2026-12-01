@@ -17,6 +17,7 @@ import {
   useEnvStore,
   usePluginsStore,
   useAppStore,
+  useProfilesStore,
 } from '@/stores'
 import { message } from './interaction'
 import {
@@ -400,12 +401,26 @@ const getTrayMenus = () => {
 const synchronizeTrayAndMenus = async () => {
   const trayMenus = getTrayMenus()
   const trayIcons = getTrayIcons()
+  const envStore = useEnvStore()
+  const kernelApiStore = useKernelApiStore()
   const pluginsStore = usePluginsStore()
+  const profilesStore = useProfilesStore()
 
-  const isDarwin = useEnvStore().env.os === OS.Darwin
+  const isDarwin = envStore.env.os === OS.Darwin
   const title = isDarwin ? '' : APP_TITLE
 
-  const tray = { icon: trayIcons, title, tooltip: APP_TITLE + ' ' + APP_VERSION }
+  const { t } = i18n.global
+  const tooltip = [
+    APP_TITLE + ' ' + APP_VERSION,
+    t('tray.status.systemProxy', {
+      state: t(envStore.systemProxy ? 'tray.status.on' : 'tray.status.off'),
+    }),
+    t('tray.status.tunMode', {
+      state: t(kernelApiStore.config.tun.enable ? 'tray.status.on' : 'tray.status.off'),
+    }),
+    t('tray.status.currentProfile', { name: profilesStore.currentProfile?.name || '-' }),
+  ].join('\n')
+  const tray = { icon: trayIcons, title, tooltip }
 
   const [finalTray, finalMenus] = await pluginsStore.onTrayUpdateTrigger(tray, trayMenus)
   const localizedTray = {

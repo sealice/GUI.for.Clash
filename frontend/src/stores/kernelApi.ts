@@ -486,7 +486,11 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
   })
 
   const watchSources = computed(() => {
-    const source = [config.value.mode, config.value.tun.enable]
+    const source = [
+      config.value.mode,
+      config.value.tun.enable,
+      profilesStore.currentProfile?.name,
+    ]
     if (!appSettingsStore.app.addGroupToMenu) return source.join('')
 
     const { unAvailable, sortByDelay } = appSettingsStore.app.kernel
