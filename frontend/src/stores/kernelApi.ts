@@ -38,6 +38,7 @@ import {
 import {
   generateConfigFile,
   updateTrayAndMenus,
+  updateTrayAndMenusNow,
   getKernelFileName,
   normalizeProxyHost,
   message,
@@ -151,7 +152,9 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
       coreStateLoading.value = false
       const state = pendingHostCoreState
       pendingHostCoreState = undefined
-      if (state) void syncHostCoreState(state).catch((err) => message.error(err))
+      if (state) {
+        void reconcileTrayHostCoreState(state).catch((err) => message.error(err))
+      }
     }
   }
 
@@ -195,6 +198,10 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     return Number.isSafeInteger(activePid) && activePid > 0 ? activePid : pid
   }
 
+  const refreshRunningCoreData = async () => {
+    await Promise.all([refreshConfig(), refreshProviderProxies()])
+  }
+
   const onCoreStarted = async (pid: number, startedByThisInstance = true) => {
     corePid.value = pid
     running.value = true
@@ -203,7 +210,7 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     coreStoppedPromise = new Promise((r) => (coreStoppedResolver = r))
 
     initWebsocket()
-    await Promise.all([refreshConfig(), refreshProviderProxies()])
+    await refreshRunningCoreData()
 
     if (appSettingsStore.app.autoSetSystemProxy) {
       await envStore.setSystemProxy().catch((err) => message.error(err))
@@ -251,10 +258,14 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
         message.error('Tray host reported an invalid core PID.')
         return
       }
-      if (running.value && corePid.value === state.pid) return
       const processName = await ProcessInfo(state.pid).catch(() => '')
       if (!processName.startsWith('mihomo')) {
         message.error(`Tray host core process ${state.pid} is no longer available.`)
+        return
+      }
+      if (running.value && corePid.value === state.pid) {
+        await refreshRunningCoreData()
+        await envStore.updateSystemProxyStatus()
         return
       }
       if (running.value) await onCoreStopped(corePid.value, false)
@@ -269,12 +280,21 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     }
   }
 
+  const reconcileTrayHostCoreState = async (state: {
+    running: boolean
+    pid: number
+    error?: string
+  }) => {
+    await syncHostCoreState(state)
+    await updateTrayAndMenusNow()
+  }
+
   EventsOn('onTrayHostCoreState', (state: { running: boolean; pid: number; error?: string }) => {
     if (coreStateLoading.value) {
       pendingHostCoreState = state
       return
     }
-    void syncHostCoreState(state).catch((err) => message.error(err))
+    void reconcileTrayHostCoreState(state).catch((err) => message.error(err))
   })
 
   const startCore = async () => {
@@ -316,6 +336,8 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     if (envStore.env.trayHostManaged) {
       const pid = await GetTrayHostCorePID()
       await syncHostCoreState({ running: pid > 0, pid })
+      if (!running.value) await envStore.updateSystemProxyStatus()
+      await updateTrayAndMenusNow()
     }
   }
 
@@ -486,6 +508,7 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     stopCoreFromTray,
     restartCore,
     restartCoreFromTray,
+    syncTrayStateFromHost: syncCoreStateFromTrayHost,
     initCoreState,
     pid: corePid,
     running,

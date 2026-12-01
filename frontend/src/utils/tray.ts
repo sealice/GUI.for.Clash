@@ -33,6 +33,12 @@ const pendingMenuActionEvents = new Set<string>()
 let queuedMenuActions = 0
 let menuActionQueue: Promise<unknown> = Promise.resolve()
 
+const synchronizeTrayActionState = async () => {
+  const envStore = useEnvStore()
+  if (!envStore.env.trayHostManaged) return
+  await useKernelApiStore().syncTrayStateFromHost()
+}
+
 const executeMenuAction = (event: string) => {
   const handler = menuItemHandlerMap[event]
   if (!handler) {
@@ -44,10 +50,16 @@ const executeMenuAction = (event: string) => {
   }
   queuedMenuActions += 1
   menuActionQueue = menuActionQueue
-    .then(() => handler())
+    .then(async () => {
+      await synchronizeTrayActionState()
+      await handler()
+    })
     .catch(message.error)
     .finally(async () => {
       queuedMenuActions -= 1
+      if (useEnvStore().env.trayHostManaged) {
+        await synchronizeTrayActionState().catch(message.error)
+      }
       if (
         queuedMenuActions === 0 &&
         useEnvStore().env.trayHostManaged &&
@@ -385,7 +397,7 @@ const getTrayMenus = () => {
   return trayMenus
 }
 
-export const updateTrayAndMenus = debounce(async () => {
+const synchronizeTrayAndMenus = async () => {
   const trayMenus = getTrayMenus()
   const trayIcons = getTrayIcons()
   const pluginsStore = usePluginsStore()
@@ -408,4 +420,7 @@ export const updateTrayAndMenus = debounce(async () => {
   } catch (error) {
     message.error(error)
   }
-}, 500)
+}
+
+export const updateTrayAndMenusNow = synchronizeTrayAndMenus
+export const updateTrayAndMenus = debounce(synchronizeTrayAndMenus, 500)
