@@ -784,6 +784,7 @@ export default {
   },
   tray: {
     showMainWindow: '显示主窗口',
+    switchProfile: '切换配置',
     restart: '重启',
     restartTip: '重启程序',
     exit: '退出',

@@ -787,6 +787,7 @@ export default {
   },
   tray: {
     showMainWindow: 'Show Main Window',
+    switchProfile: 'Switch Profile',
     restart: 'Restart',
     restartTip: 'Restart App',
     exit: 'Exit',

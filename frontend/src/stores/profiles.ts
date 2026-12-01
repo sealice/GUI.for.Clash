@@ -36,6 +36,7 @@ export const useProfilesStore = defineStore('profiles', () => {
       }
       throw error
     }
+    eventBus.emit('profilesChange', undefined)
   }
 
   const deleteProfile = async (id: string) => {
@@ -50,6 +51,7 @@ export const useProfilesStore = defineStore('profiles', () => {
     }
 
     eventBus.emit('profileChange', { id })
+    eventBus.emit('profilesChange', undefined)
   }
 
   const editProfile = async (id: string, p: App.Profile) => {
@@ -64,6 +66,7 @@ export const useProfilesStore = defineStore('profiles', () => {
     }
 
     eventBus.emit('profileChange', { id })
+    eventBus.emit('profilesChange', undefined)
   }
 
   const getProfileTemplate = (name = ''): App.Profile => {

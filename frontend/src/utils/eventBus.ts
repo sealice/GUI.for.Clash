@@ -1,5 +1,6 @@
 type EventMap = {
   profileChange: { id: string }
+  profilesChange: void
   subscriptionChange: { id: string }
   subscriptionsChange: void
   rulesetChange: { id: string }

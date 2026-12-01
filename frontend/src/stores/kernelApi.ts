@@ -489,6 +489,7 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     const source = [
       config.value.mode,
       config.value.tun.enable,
+      appSettingsStore.app.kernel.profile,
       profilesStore.currentProfile?.name,
     ]
     if (!appSettingsStore.app.addGroupToMenu) return source.join('')
