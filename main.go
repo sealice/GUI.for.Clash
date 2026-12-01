@@ -124,8 +124,11 @@ func runGUI(app *bridge.App, standaloneTray bool) {
 				return bridge.Env.AppId + "-" + hex.EncodeToString(sum[:8])
 			}(),
 			OnSecondInstanceLaunch: func(data options.SecondInstanceData) {
-				runtime.Show(app.Ctx)
-				if bridge.Env.TrayHostManaged {
+				backgroundTrayAction := bridge.Env.TrayHostManaged && bridge.IsTrayBackgroundAction(data.Args)
+				if !backgroundTrayAction {
+					runtime.Show(app.Ctx)
+				}
+				if bridge.Env.TrayHostManaged && !backgroundTrayAction {
 					go func() {
 						if err := bridge.NotifyTrayGUIShown(); err != nil {
 							log.Printf("Failed to notify tray host that GUI is visible: %v", err)

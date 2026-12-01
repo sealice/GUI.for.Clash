@@ -60,7 +60,15 @@ export const useAppLifecycle = () => {
   let commandModal: ReturnType<typeof modal> | undefined
 
   const offLaunchApp = EventsOn('onLaunchApp', (args: string[]) => {
-    appStore.isGUIInBackground = false
+    if (
+      !args?.some(
+        (arg) =>
+          arg.startsWith('--tray-menu-event=') ||
+          arg === '--tray-host-action=restart',
+      )
+    ) {
+      appStore.isGUIInBackground = false
+    }
     return handleLaunchApp(args)
   })
   const offGUIHidden = EventsOn('onGUIHidden', () => {

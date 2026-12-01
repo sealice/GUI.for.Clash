@@ -47,6 +47,39 @@ func TestTrayHostActionArgsIdentifyTrayStartup(t *testing.T) {
 	}
 }
 
+func TestRestartAppArgsKeepTrayHostGUIRole(t *testing.T) {
+	tests := []struct {
+		name            string
+		trayHostManaged bool
+		want            []string
+	}{
+		{
+			name:            "managed restart reuses tray host",
+			trayHostManaged: true,
+			want: []string{
+				"--data-dir=C:\\gfc",
+				"--restart-from=42",
+				"--tray-instance-id=abc",
+				"--tray-gui",
+				"--tray-host-action=show",
+			},
+		},
+		{
+			name: "standalone restart",
+			want: []string{"--data-dir=C:\\gfc", "--restart-from=42", "--tray-instance-id=abc"},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := restartAppArgs([]string{"--data-dir=C:\\gfc"}, 42, "abc", test.trayHostManaged)
+			if !reflect.DeepEqual(got, test.want) {
+				t.Fatalf("restartAppArgs() = %#v, want %#v", got, test.want)
+			}
+		})
+	}
+}
+
 func TestTrayHostTransportIsExclusiveAndRoundTrips(t *testing.T) {
 	dataDir := t.TempDir()
 	listener, release, err := listenTrayHost(dataDir, "")

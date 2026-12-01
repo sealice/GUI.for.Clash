@@ -114,10 +114,7 @@ func (a *App) RequestGUIWindowClose() FlagResult {
 func (a *App) RestartApp(admin bool) FlagResult {
 	log.Printf("RestartApp: %v", admin)
 	exePath := filepath.Join(Env.BasePath, Env.AppName)
-	args := append(slices.Clone(Env.Args), "--restart-from="+strconv.Itoa(os.Getpid()))
-	if Env.TrayInstanceID != "" {
-		args = append(args, "--tray-instance-id="+Env.TrayInstanceID)
-	}
+	args := restartAppArgs(Env.Args, os.Getpid(), Env.TrayInstanceID, Env.TrayHostManaged)
 
 	// The new instance waits for this one to exit and release the single-instance lock
 	if err := startApp(exePath, args, admin); err != nil {
@@ -127,6 +124,17 @@ func (a *App) RestartApp(admin bool) FlagResult {
 	a.ExitApp()
 
 	return FlagResult{true, "Success"}
+}
+
+func restartAppArgs(baseArgs []string, pid int, instanceID string, trayHostManaged bool) []string {
+	args := append(slices.Clone(baseArgs), "--restart-from="+strconv.Itoa(pid))
+	if instanceID != "" {
+		args = append(args, "--tray-instance-id="+instanceID)
+	}
+	if trayHostManaged {
+		args = append(args, "--tray-gui", "--tray-host-action=show")
+	}
+	return args
 }
 
 func (a *App) GetEnv(key string) any {
@@ -248,13 +256,8 @@ func shouldStartHidden(args []string, windowStartState options.WindowStartState,
 	if slices.Contains(args, "--tray-host-action=show") {
 		return false
 	}
-	for _, arg := range args {
-		if strings.HasPrefix(arg, "--tray-menu-event=") {
-			return true
-		}
-		if arg == "--tray-host-action=exit" {
-			return true
-		}
+	if IsTrayBackgroundAction(args) {
+		return true
 	}
 	if windowStartState == options.Minimised {
 		return true
@@ -268,6 +271,21 @@ func shouldStartHidden(args []string, windowStartState options.WindowStartState,
 		}
 	}
 	return true
+}
+
+func IsTrayBackgroundAction(args []string) bool {
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "--tray-menu-event=") {
+			return true
+		}
+		if arg == "--tray-host-action=exit" {
+			return true
+		}
+		if arg == "--tray-host-action=restart" {
+			return true
+		}
+	}
+	return false
 }
 
 func defaultDataDir() (string, error) {

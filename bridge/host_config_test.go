@@ -91,6 +91,28 @@ func TestShouldStartHidden(t *testing.T) {
 	}
 }
 
+func TestIsTrayBackgroundAction(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{name: "menu action", args: []string{"--tray-menu-event=core.start"}, want: true},
+		{name: "exit action", args: []string{"--tray-host-action=exit"}, want: true},
+		{name: "restart handoff", args: []string{"--tray-host-action=restart"}, want: true},
+		{name: "show action", args: []string{"--tray-host-action=show"}},
+		{name: "regular launch"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := IsTrayBackgroundAction(test.args); got != test.want {
+				t.Fatalf("IsTrayBackgroundAction(%v) = %v, want %v", test.args, got, test.want)
+			}
+		})
+	}
+}
+
 func TestSaveTrayHostConfigReplacesExistingConfig(t *testing.T) {
 	dataDir := t.TempDir()
 	for _, delay := range []GUIExitDelay{GUIExitDelayImmediate, GUIExitDelayNever} {
