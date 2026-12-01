@@ -97,6 +97,7 @@ type trayHostState struct {
 	exitTimer    *time.Timer
 	timerVersion uint64
 	trayMu       sync.Mutex
+	serviceMu    sync.Mutex
 	guiArgs      []string
 	launchGUI    func([]string) error
 	updateTray   func(TrayContent, []MenuItem) error
@@ -521,6 +522,9 @@ func RunTrayHost(args []string, icon []byte) (runErr error) {
 		return fmt.Errorf("start tray host listener: %w", err)
 	}
 	defer release()
+	if err := prepareHostServicesForRun(Env.DataDir); err != nil {
+		return fmt.Errorf("recover tray host services: %w", err)
+	}
 
 	log.Printf("Tray host listening for data directory %s", Env.DataDir)
 	guiArgs := stripProcessRoleArgs(args)
@@ -566,8 +570,14 @@ func RunTrayHost(args []string, icon []byte) (runErr error) {
 	}
 	state.trayMu.Unlock()
 	defer func() {
+		state.serviceMu.Lock()
+		defer state.serviceMu.Unlock()
 		if err := cleanupHostServices(Env.DataDir); err != nil {
 			runErr = errors.Join(runErr, fmt.Errorf("clean up core services during tray host shutdown: %w", err))
+			return
+		}
+		if err := markHostServicesClean(Env.DataDir); err != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("record tray host clean shutdown: %w", err))
 		}
 	}()
 
@@ -727,7 +737,7 @@ func serveTrayHostConnection(conn net.Conn, defaultArgs []string, launchGUI func
 			writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: err.Error()})
 			return
 		}
-		if err := applySystemProxy(request.ProxyServer, request.ProxyEnabled, request.ProxyType, request.ProxyBypass, request.ProxyServices); err != nil {
+		if err := state.setSystemProxy(request.ProxyServer, request.ProxyEnabled, request.ProxyType, request.ProxyBypass, request.ProxyServices); err != nil {
 			writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: err.Error()})
 			return
 		}
@@ -737,7 +747,7 @@ func serveTrayHostConnection(conn net.Conn, defaultArgs []string, launchGUI func
 			writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: err.Error()})
 			return
 		}
-		if err := applySystemDNS(request.DNSServers, request.ProxyServices); err != nil {
+		if err := state.setSystemDNS(request.DNSServers, request.ProxyServices); err != nil {
 			writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: err.Error()})
 			return
 		}

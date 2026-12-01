@@ -58,6 +58,14 @@ func loadHostExitSettings(dataDir string) (hostExitSettings, error) {
 }
 
 func cleanupHostServices(dataDir string) error {
+	return cleanupHostServicesWith(dataDir, clearSystemProxyForHost, restoreSystemDNSForHost)
+}
+
+func cleanupHostServicesWith(
+	dataDir string,
+	clearProxy func(hostExitSettings) error,
+	restoreDNS func(hostExitSettings) error,
+) error {
 	settings, err := loadHostExitSettings(dataDir)
 	if err != nil {
 		return err
@@ -65,24 +73,65 @@ func cleanupHostServices(dataDir string) error {
 	if !settings.CloseKernelOnExit {
 		return nil
 	}
-
-	coreStopped, stopErr := stopPersistedCore(dataDir)
-	if !coreStopped {
-		return stopErr
+	journal, hasJournal, err := loadHostServiceJournal(dataDir)
+	if err != nil {
+		return err
 	}
 
+	coreStopped, stopErr := stopPersistedCore(dataDir)
 	var cleanupErrors []error
 	if stopErr != nil {
 		cleanupErrors = append(cleanupErrors, stopErr)
 	}
-	if settings.AutoSetSystemProxy {
-		if err := clearSystemProxyForHost(settings); err != nil {
+
+	cleanupProxy := settings.AutoSetSystemProxy &&
+		((hasJournal && (journal.SystemProxyActive || journal.SystemProxyPending)) ||
+			(coreStopped && (!hasJournal || !journal.SystemProxyActive && !journal.SystemProxyPending)))
+	if cleanupProxy {
+		bypass := settings.ProxyBypassList
+		services := settings.SystemProxyServices
+		if hasJournal && (journal.SystemProxyActive || journal.SystemProxyPending) {
+			bypass = journal.ProxyBypassList
+			services = journal.SystemProxyServices
+		}
+		if err := clearProxy(hostExitSettings{
+			ProxyBypassList:     bypass,
+			SystemProxyServices: services,
+		}); err != nil {
 			cleanupErrors = append(cleanupErrors, fmt.Errorf("clear system proxy: %w", err))
+		} else if hasJournal {
+			journal.SystemProxyActive = false
+			journal.SystemProxyPending = false
+			journal.ProxyBypassList = ""
+			journal.SystemProxyServices = nil
+			if err := saveHostServiceJournal(dataDir, journal); err != nil {
+				cleanupErrors = append(cleanupErrors, err)
+			}
 		}
 	}
-	if settings.AutoSetSystemDNS {
-		if err := restoreSystemDNSForHost(settings); err != nil {
+	cleanupDNS := settings.AutoSetSystemDNS &&
+		((hasJournal && (journal.SystemDNSActive || journal.SystemDNSPending)) ||
+			(coreStopped && (!hasJournal || !journal.SystemDNSActive && !journal.SystemDNSPending)))
+	if cleanupDNS {
+		defaultDNS := settings.SystemDefaultDNS
+		services := settings.SystemProxyServices
+		if hasJournal && (journal.SystemDNSActive || journal.SystemDNSPending) {
+			defaultDNS = journal.SystemDefaultDNS
+			services = journal.SystemDNSServices
+		}
+		if err := restoreDNS(hostExitSettings{
+			SystemDefaultDNS:    defaultDNS,
+			SystemProxyServices: services,
+		}); err != nil {
 			cleanupErrors = append(cleanupErrors, fmt.Errorf("restore system DNS: %w", err))
+		} else if hasJournal {
+			journal.SystemDNSActive = false
+			journal.SystemDNSPending = false
+			journal.SystemDefaultDNS = ""
+			journal.SystemDNSServices = nil
+			if err := saveHostServiceJournal(dataDir, journal); err != nil {
+				cleanupErrors = append(cleanupErrors, err)
+			}
 		}
 	}
 	return errors.Join(cleanupErrors...)
@@ -128,16 +177,7 @@ func stopPersistedCore(dataDir string) (bool, error) {
 	default:
 		return false, fmt.Errorf("refusing to stop PID %d: process name %q is not Mihomo", pid, name)
 	}
-	if err := SendExitSignal(processHandle); err != nil {
-		alive, aliveErr := IsProcessAlive(processHandle)
-		if aliveErr != nil || alive {
-			if aliveErr != nil {
-				return false, fmt.Errorf("send exit signal to core %d: %v; inspect process: %w", pid, err, aliveErr)
-			}
-			return false, fmt.Errorf("send exit signal to core %d: %w", pid, err)
-		}
-	}
-	if err := waitForProcessExitWithTimeout(processHandle, 5); err != nil {
+	if err := stopCoreProcess(processHandle, 5); err != nil {
 		return false, fmt.Errorf("stop core process %d: %w", pid, err)
 	}
 	if err := os.Remove(pidPath); err != nil && !errors.Is(err, os.ErrNotExist) {
