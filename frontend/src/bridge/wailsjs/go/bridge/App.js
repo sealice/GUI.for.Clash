@@ -58,6 +58,10 @@ export function GetTrayGUIExitDelay() {
   return window['go']['bridge']['App']['GetTrayGUIExitDelay']();
 }
 
+export function GetTrayHostCorePID() {
+  return window['go']['bridge']['App']['GetTrayHostCorePID']();
+}
+
 export function IsStartup() {
   return window['go']['bridge']['App']['IsStartup']();
 }

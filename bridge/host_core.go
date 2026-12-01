@@ -711,3 +711,25 @@ func (a *App) StopCoreProcess(pid, timeout int) FlagResult {
 	}
 	return FlagResult{true, "Success"}
 }
+
+func (a *App) GetTrayHostCorePID() FlagResult {
+	if !Env.TrayHostManaged {
+		return FlagResult{false, "tray host core state is only available in managed mode"}
+	}
+	request := hostRequest{
+		Version: hostProtocolVersion,
+		Action:  "get-core-state",
+		Args:    []string{"--tray-instance-id=" + Env.TrayInstanceID},
+	}
+	connected, response, err := requestTrayHostResponse(request, hostRequestTimeout)
+	if err != nil {
+		return FlagResult{false, err.Error()}
+	}
+	if !connected || !response.CoreStateKnown {
+		return FlagResult{false, "tray host core state is unavailable"}
+	}
+	if response.CoreRunning && response.CorePID <= 0 {
+		return FlagResult{false, "tray host returned an invalid core PID"}
+	}
+	return FlagResult{true, strconv.Itoa(response.CorePID)}
+}

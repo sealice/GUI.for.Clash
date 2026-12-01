@@ -29,6 +29,24 @@ func TestTrayProcessRoleArgs(t *testing.T) {
 	}
 }
 
+func TestTrayHostActionArgsIdentifyTrayStartup(t *testing.T) {
+	tests := []struct {
+		action string
+		want   string
+	}{
+		{action: "", want: "--tray-host-action=show"},
+		{action: "restart", want: "--tray-host-action=restart"},
+		{action: "exit", want: "--tray-host-action=exit"},
+	}
+	for _, test := range tests {
+		got := trayHostActionArgs([]string{"--data-dir=C:\\gfc"}, test.action)
+		want := []string{"--data-dir=C:\\gfc", test.want}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("trayHostActionArgs(%q) = %#v, want %#v", test.action, got, want)
+		}
+	}
+}
+
 func TestTrayHostTransportIsExclusiveAndRoundTrips(t *testing.T) {
 	dataDir := t.TempDir()
 	listener, release, err := listenTrayHost(dataDir, "")

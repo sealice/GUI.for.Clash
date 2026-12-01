@@ -129,3 +129,15 @@ export const StopCoreProcess = async (pid: number, timeout = 10) => {
   }
   return data
 }
+
+export const GetTrayHostCorePID = async () => {
+  const { flag, data } = await Bridge.GetTrayHostCorePID()
+  if (!flag) {
+    throw data
+  }
+  const pid = Number(data)
+  if (!Number.isSafeInteger(pid) || pid < 0) {
+    throw new Error(`Tray host returned an invalid core PID: ${data}`)
+  }
+  return pid
+}

@@ -30,6 +30,8 @@ export function GetSystemProxyBypass():Promise<bridge.FlagResult>;
 
 export function GetTrayGUIExitDelay():Promise<bridge.FlagResult>;
 
+export function GetTrayHostCorePID():Promise<bridge.FlagResult>;
+
 export function IsStartup():Promise<boolean>;
 
 export function KillProcess(arg1:number,arg2:number):Promise<bridge.FlagResult>;

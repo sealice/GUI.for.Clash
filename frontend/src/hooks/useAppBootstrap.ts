@@ -39,11 +39,14 @@ export const useAppBootstrap = () => {
       scheduledTasksStore.setupScheduledTasks(),
     ])
 
-    const hostAction = envStore.env.launchArgs.find((arg) =>
+    const launchArgs = envStore.env.launchArgs
+    const hostAction = launchArgs.find((arg) =>
       arg.startsWith('--tray-host-action='),
     )
+    const isTrayActionStartup =
+      Boolean(hostAction) || launchArgs.some((arg) => arg.startsWith('--tray-menu-event='))
     await handleLaunchApp(
-      envStore.env.launchArgs.filter((arg) => !arg.startsWith('--tray-host-action=')),
+      launchArgs.filter((arg) => !arg.startsWith('--tray-host-action=')),
     ).catch(showError)
 
     const startTime = performance.now()
@@ -62,7 +65,7 @@ export const useAppBootstrap = () => {
     await sleep(Math.max(0, MIN_SPLASH_DURATION - duration))
 
     loading.value = false
-    await kernelApiStore.initCoreState()
+    await kernelApiStore.initCoreState({ suppressAutoStart: isTrayActionStartup })
     await updateTrayAndMenus().catch(showError)
     if (hostAction) {
       await handleLaunchApp([hostAction]).catch(showError)

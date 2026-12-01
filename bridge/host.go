@@ -456,6 +456,13 @@ func (s *trayHostState) dispatchMenuAction(event string) {
 	}
 }
 
+func trayHostActionArgs(args []string, action string) []string {
+	if action == "" {
+		action = "show"
+	}
+	return append(slices.Clone(args), "--tray-host-action="+action)
+}
+
 func (s *trayHostState) stopExitTimerLocked() {
 	s.timerVersion++
 	if s.exitTimer != nil {
@@ -633,11 +640,7 @@ func RunTrayHost(args []string, icon []byte) (runErr error) {
 	}
 	state.launchGUI = launchGUI
 	runGUIAction := func(action string) {
-		args := slices.Clone(guiArgs)
-		if action != "" {
-			args = append(args, "--tray-host-action="+action)
-		}
-		if err := launchGUI(args); err != nil {
+		if err := launchGUI(trayHostActionArgs(guiArgs, action)); err != nil {
 			log.Printf("Failed to handle tray action %q: %v", action, err)
 		}
 	}
@@ -806,6 +809,15 @@ func serveTrayHostConnection(conn net.Conn, defaultArgs []string, launchGUI func
 			return
 		}
 		writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, OK: true, PID: pid})
+	case "get-core-state":
+		coreRunning, corePID := state.coreStatus()
+		writeHostResponse(conn, hostResponse{
+			Version:        hostProtocolVersion,
+			OK:             true,
+			CoreStateKnown: true,
+			CoreRunning:    coreRunning,
+			CorePID:        corePID,
+		})
 	case "stop-core":
 		if err := state.stopCore(request.CorePID, request.Timeout); err != nil {
 			writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: err.Error()})

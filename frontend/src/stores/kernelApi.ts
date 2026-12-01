@@ -14,7 +14,15 @@ import {
   probeApiAvailability,
   getProviders,
 } from '@/api/kernel'
-import { EventsOn, ProcessInfo, StartCoreProcess, StopCoreProcess, ReadFile, RemoveFile } from '@/bridge'
+import {
+  EventsOn,
+  GetTrayHostCorePID,
+  ProcessInfo,
+  StartCoreProcess,
+  StopCoreProcess,
+  ReadFile,
+  RemoveFile,
+} from '@/bridge'
 import { CoreLogFilePath, CorePidFilePath, CoreWorkingDirectory } from '@/constant/kernel'
 import { Branch } from '@/enums/app'
 import { RuleType } from '@/enums/kernel'
@@ -125,7 +133,8 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
   let pendingHostCoreState: { running: boolean; pid: number; error?: string } | undefined
   let { promise: coreStoppedPromise, resolve: coreStoppedResolver } = Promise.withResolvers()
 
-  const initCoreState = async () => {
+  const initCoreState = async (options: { suppressAutoStart?: boolean } = {}) => {
+    const { suppressAutoStart = false } = options
     corePid.value = Number(await ReadFile(CorePidFilePath).catch(() => -1))
     const processName = corePid.value === -1 ? '' : await ProcessInfo(corePid.value).catch(() => '')
     running.value = processName.startsWith('mihomo')
@@ -135,7 +144,7 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
         initWebsocket()
         await Promise.all([refreshConfig(), refreshProviderProxies()])
         await envStore.updateSystemProxyStatus()
-      } else if (appSettingsStore.app.autoStartKernel) {
+      } else if (appSettingsStore.app.autoStartKernel && !suppressAutoStart) {
         await startCore()
       }
     } finally {
@@ -303,6 +312,23 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     }
   }
 
+  const syncCoreStateFromTrayHost = async () => {
+    if (envStore.env.trayHostManaged) {
+      const pid = await GetTrayHostCorePID()
+      await syncHostCoreState({ running: pid > 0, pid })
+    }
+  }
+
+  const startCoreFromTray = async () => {
+    await syncCoreStateFromTrayHost()
+    if (!running.value) await startCore()
+  }
+
+  const stopCoreFromTray = async () => {
+    await syncCoreStateFromTrayHost()
+    if (running.value) await stopCore()
+  }
+
   const restartCore = async (cleanupTask?: () => Promise<any>) => {
     restarting.value = true
     try {
@@ -313,6 +339,11 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
       needRestart.value = false
       restarting.value = false
     }
+  }
+
+  const restartCoreFromTray = async () => {
+    await syncCoreStateFromTrayHost()
+    if (running.value) await restartCore()
   }
 
   const getProxyProfileOptions = () => {
@@ -450,8 +481,11 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
 
   return {
     startCore,
+    startCoreFromTray,
     stopCore,
+    stopCoreFromTray,
     restartCore,
+    restartCoreFromTray,
     initCoreState,
     pid: corePid,
     running,

@@ -418,6 +418,51 @@ func TestTrayHostGUIRegistrationReportsCoreState(t *testing.T) {
 	}
 }
 
+func TestTrayHostCoreStateQueryReportsManagedProcess(t *testing.T) {
+	tests := []struct {
+		name        string
+		core        *managedCore
+		wantRunning bool
+		wantPID     int
+	}{
+		{name: "stopped"},
+		{
+			name:        "running",
+			core:        &managedCore{pid: 12345},
+			wantRunning: true,
+			wantPID:     12345,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			state := newTrayHostState(t.TempDir(), trayHostConfig{GUIExitDelay: defaultGUIExitDelay})
+			state.core = test.core
+			hostConn, clientConn := net.Pipe()
+			defer clientConn.Close()
+			done := make(chan struct{})
+			go func() {
+				serveTrayHostConnection(hostConn, nil, nil, func() {}, state)
+				close(done)
+			}()
+			if err := json.NewEncoder(clientConn).Encode(hostRequest{
+				Version: hostProtocolVersion,
+				Action:  "get-core-state",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			var response hostResponse
+			if err := json.NewDecoder(clientConn).Decode(&response); err != nil {
+				t.Fatal(err)
+			}
+			<-done
+			if !response.OK || !response.CoreStateKnown ||
+				response.CoreRunning != test.wantRunning || response.CorePID != test.wantPID {
+				t.Fatalf("unexpected core state response: %#v", response)
+			}
+		})
+	}
+}
+
 func copyTestCoreBinary(t *testing.T, coreDir string) string {
 	t.Helper()
 	testBinary, err := os.Executable()
