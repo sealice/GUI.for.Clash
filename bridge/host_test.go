@@ -254,7 +254,12 @@ func TestTrayHostMenuUpdateAndDispatchWithoutGUI(t *testing.T) {
 	request := hostRequest{
 		Version: hostProtocolVersion,
 		Action:  "update-tray-and-menus",
-		Tray:    &TrayContent{Tooltip: "running"},
+		Tray: &TrayContent{
+			Tooltip:      "running",
+			ShowLabel:    "显示主窗口",
+			RestartLabel: "重启",
+			ExitLabel:    "退出",
+		},
 		Menus: []MenuItem{{
 			Type:  "item",
 			Text:  "Select",
@@ -272,7 +277,9 @@ func TestTrayHostMenuUpdateAndDispatchWithoutGUI(t *testing.T) {
 	if !response.OK {
 		t.Fatalf("tray update failed: %s", response.Error)
 	}
-	if gotTray.Tooltip != "running" || len(gotMenus) != 1 || gotMenus[0].Event != "3_Select" {
+	if gotTray.Tooltip != "running" || gotTray.ShowLabel != "显示主窗口" ||
+		gotTray.RestartLabel != "重启" || gotTray.ExitLabel != "退出" ||
+		len(gotMenus) != 1 || gotMenus[0].Event != "3_Select" {
 		t.Fatalf("unexpected updated tray state: tray=%#v menus=%#v", gotTray, gotMenus)
 	}
 

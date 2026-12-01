@@ -62,14 +62,7 @@ func RunHostTray(icon []byte, show, restart, exit func()) {
 			}
 		})
 
-		addClickMenuItem := func(title, tooltip string, action func()) {
-			item := systray.AddMenuItem(title, tooltip)
-			item.Click(action)
-		}
-
-		addClickMenuItem("Show", "Show", show)
-		addClickMenuItem("Restart", "Restart", restart)
-		addClickMenuItem("Exit", "Exit", exit)
+		addHostTrayActions(TrayContent{}, show, restart, exit)
 	}, nil)
 }
 
@@ -109,10 +102,10 @@ func UpdateHostTray(
 	show, restart, exit func(),
 ) error {
 	systray.ResetMenu()
-	addHostTrayActions(show, restart, exit)
 	for _, menu := range menus {
 		createHostMenuItem(menu, nil, dispatch)
 	}
+	addHostTrayActions(tray, show, restart, exit)
 
 	if tray.Icon != "" {
 		data, err := os.ReadFile(resolvePath(tray.Icon))
@@ -132,14 +125,17 @@ func UpdateHostTray(
 	return nil
 }
 
-func addHostTrayActions(show, restart, exit func()) {
-	add := func(title string, action func()) {
+func addHostTrayActions(tray TrayContent, show, restart, exit func()) {
+	add := func(title, fallback string, action func()) {
+		if title == "" {
+			title = fallback
+		}
 		item := systray.AddMenuItem(title, title)
 		item.Click(action)
 	}
-	add("Show", show)
-	add("Restart", restart)
-	add("Exit", exit)
+	add(tray.ShowLabel, "Show", show)
+	add(tray.RestartLabel, "Restart", restart)
+	add(tray.ExitLabel, "Exit", exit)
 }
 
 func createHostMenuItem(menu MenuItem, parent *systray.MenuItem, dispatch func(string)) {

@@ -379,9 +379,15 @@ export const updateTrayAndMenus = debounce(async () => {
   const tray = { icon: trayIcons, title, tooltip: APP_TITLE + ' ' + APP_VERSION }
 
   const [finalTray, finalMenus] = await pluginsStore.onTrayUpdateTrigger(tray, trayMenus)
+  const localizedTray = {
+    ...finalTray,
+    showLabel: i18n.global.t('tray.showMainWindow'),
+    restartLabel: i18n.global.t('tray.restart'),
+    exitLabel: i18n.global.t('tray.exit'),
+  }
 
   try {
-    await UpdateTrayAndMenus(finalTray, generateUniqueEventsForMenu(finalMenus) as any)
+    await UpdateTrayAndMenus(localizedTray, generateUniqueEventsForMenu(finalMenus) as any)
   } catch (error) {
     message.error(error)
   }

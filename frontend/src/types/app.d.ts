@@ -32,6 +32,9 @@ declare namespace App {
     icon?: string
     title?: string
     tooltip?: string
+    showLabel?: string
+    restartLabel?: string
+    exitLabel?: string
   }
 
   interface Menu {

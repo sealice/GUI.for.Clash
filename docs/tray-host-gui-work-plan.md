@@ -167,6 +167,7 @@
 - 后续手工测试确认托盘图标左右键均无反应。排查 Windows systray 实现后发现，`RunWithExternalLoop` 在调用线程创建托盘 HWND，却在另一个锁定 OS 线程运行消息循环；Windows 发往 HWND 的通知消息无法由该循环线程接收。
 - Host 改为在锁定的 OS 线程中调用 `systray.Run`，使 HWND 创建与 Windows 消息循环保持在同一线程；IPC accept 循环改为后台 goroutine。Host 在 `main` 入口处提前锁定线程，以保留 Windows 消息泵要求并兼容 macOS 主线程约束。
 - 代码改动需重新构建并重启 Host 后验证；物理点击托盘图标、左右键菜单及 GUI 显示仍待确认。
+- Host 的显示、重启和退出菜单项使用 GUI 当前语言生成的标签，并排在 GUI 动态菜单之后；切换界面语言时，现有托盘菜单同步更新。
 
 ### 尚未达到的完整服务所有权验收
 
