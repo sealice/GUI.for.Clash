@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/wailsapp/wails/v2/pkg/options"
 )
 
 func TestLoadTrayHostConfigMigratesLegacyExitOnClose(t *testing.T) {
@@ -58,6 +60,32 @@ func TestSetTrayHostConfigRejectsInvalidDelay(t *testing.T) {
 	state := newTrayHostState(t.TempDir(), trayHostConfig{GUIExitDelay: GUIExitDelayImmediate})
 	if err := state.setGUIExitDelay(GUIExitDelay("2m")); err == nil {
 		t.Fatal("expected unsupported GUI exit delay to fail")
+	}
+}
+
+func TestShouldStartHidden(t *testing.T) {
+	tests := []struct {
+		name              string
+		args              []string
+		windowStartState  options.WindowStartState
+		minimiseOnStartup bool
+		want              bool
+	}{
+		{name: "normal startup", windowStartState: options.Normal},
+		{name: "configured startup minimization", minimiseOnStartup: true, want: true},
+		{name: "tray show overrides configured startup minimization", args: []string{"--tray-host-action=show"}, minimiseOnStartup: true},
+		{name: "tray show overrides legacy minimized startup", args: []string{"--tray-host-action=show"}, windowStartState: options.Minimised},
+		{name: "tray menu action overrides configured startup minimization", args: []string{"--tray-menu-event=core.start"}, minimiseOnStartup: true},
+		{name: "legacy startup state remains hidden", windowStartState: options.Minimised, want: true},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := shouldStartHidden(test.args, test.windowStartState, test.minimiseOnStartup)
+			if got != test.want {
+				t.Fatalf("shouldStartHidden() = %v, want %v", got, test.want)
+			}
+		})
 	}
 }
 

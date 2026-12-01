@@ -90,6 +90,10 @@ export const migrateAppSettings = async (
       settings.windowStartState === 2 ? WindowStartState.Minimised : WindowStartState.Normal
     needSync = true
   }
+  if (settings.minimiseOnStartup === undefined) {
+    settings.minimiseOnStartup = false
+    needSync = true
+  }
   for (const core of [settings.kernel.main, settings.kernel.alpha]) {
     const legacy = JSON.stringify(core)
     const migrated = legacy

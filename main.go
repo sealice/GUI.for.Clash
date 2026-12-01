@@ -86,7 +86,7 @@ func runGUI(app *bridge.App, standaloneTray bool) {
 		Frameless:        bridge.Env.OS != "darwin" && !bridge.Config.SystemTitleBar,
 		Width:            bridge.Config.Width,
 		Height:           bridge.Config.Height,
-		StartHidden:      bridge.Env.WindowStartState == options.Minimised,
+		StartHidden:      bridge.Env.StartHidden,
 		WindowStartState: bridge.Env.WindowStartState,
 		BackgroundColour: &options.RGBA{R: 255, G: 255, B: 255, A: 1},
 		Windows: &windows.Options{
@@ -148,7 +148,7 @@ func runGUI(app *bridge.App, standaloneTray bool) {
 			}
 		},
 		OnDomReady: func(ctx context.Context) {
-			if bridge.Env.WindowStartState != options.Minimised {
+			if !bridge.Env.StartHidden {
 				runtime.WindowShow(ctx)
 			}
 		},

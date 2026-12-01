@@ -2,7 +2,7 @@ import { ref } from 'vue'
 
 import { IsStartup } from '@/bridge'
 import * as Stores from '@/stores'
-import { message, sleep, updateTrayAndMenus } from '@/utils'
+import { closeGUIWindow, message, sleep, updateTrayAndMenus } from '@/utils'
 
 import { handleLaunchApp } from './useAppLifecycle'
 
@@ -69,6 +69,9 @@ export const useAppBootstrap = () => {
     await updateTrayAndMenus().catch(showError)
     if (hostAction) {
       await handleLaunchApp([hostAction]).catch(showError)
+    }
+    if (appSettings.app.minimiseOnStartup && !isTrayActionStartup) {
+      await closeGUIWindow().catch(showError)
     }
   }
 

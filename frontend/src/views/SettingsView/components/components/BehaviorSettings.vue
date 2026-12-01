@@ -156,6 +156,12 @@ if (envStore.env.os === OS.Windows) {
         </template>
       </Input>
     </div>
+    <div class="px-8 py-12 flex items-center justify-between">
+      <div class="text-16 font-bold">
+        {{ $t('settings.minimiseOnStartup') }}
+      </div>
+      <Switch v-model="appSettings.app.minimiseOnStartup" />
+    </div>
     <div
       v-if="!envStore.env.trayHostManaged"
       class="px-8 py-12 flex items-center justify-between"
