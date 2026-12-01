@@ -85,6 +85,7 @@ declare namespace App {
     systemDefaultDNS: string
     autoStartKernel: boolean
     autoRestartKernel: boolean
+    autoRecoverKernel: boolean
     userAgent: string
     startupDelay: number
     connections: {

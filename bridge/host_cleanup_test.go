@@ -12,13 +12,14 @@ func TestLoadHostExitSettingsDefaultsAndPersistedValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !settings.CloseKernelOnExit || !settings.AutoSetSystemProxy || settings.AutoSetSystemDNS {
+	if !settings.CloseKernelOnExit || !settings.AutoSetSystemProxy || settings.AutoSetSystemDNS || settings.AutoRecoverKernel {
 		t.Fatalf("unexpected defaults: %#v", settings)
 	}
 
 	userSettings := `closeKernelOnExit: false
 autoSetSystemProxy: false
 autoSetSystemDNS: true
+autoRecoverKernel: true
 proxyBypassList: localhost
 systemProxyServices:
   - Wi-Fi
@@ -31,7 +32,7 @@ systemDefaultDNS: 1.1.1.1,8.8.8.8
 	if err != nil {
 		t.Fatal(err)
 	}
-	if settings.CloseKernelOnExit || settings.AutoSetSystemProxy || !settings.AutoSetSystemDNS {
+	if settings.CloseKernelOnExit || settings.AutoSetSystemProxy || !settings.AutoSetSystemDNS || !settings.AutoRecoverKernel {
 		t.Fatalf("persisted booleans not loaded: %#v", settings)
 	}
 	if settings.ProxyBypassList != "localhost" || settings.SystemDefaultDNS != "1.1.1.1,8.8.8.8" {

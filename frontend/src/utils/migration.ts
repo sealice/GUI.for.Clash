@@ -28,6 +28,10 @@ export const migrateAppSettings = async (
     settings.autoSetSystemDNS = false
     needSync = true
   }
+  if (settings.autoRecoverKernel === undefined) {
+    settings.autoRecoverKernel = false
+    needSync = true
+  }
   if (settings.systemProxyDNS === undefined) {
     settings.systemProxyDNS = ''
     needSync = true

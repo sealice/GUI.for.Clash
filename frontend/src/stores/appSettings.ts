@@ -85,6 +85,7 @@ export const useAppSettingsStore = defineStore('app-settings', () => {
     systemDefaultDNS: '',
     autoStartKernel: false,
     autoRestartKernel: false,
+    autoRecoverKernel: false,
     userAgent: '',
     startupDelay: 30,
     connections: DefaultConnections(),

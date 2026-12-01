@@ -668,6 +668,10 @@ export default {
       never: 'Never',
     },
     closeKernelOnExit: 'Stop core on exit',
+    autoRecoverKernel: {
+      name: 'Automatically recover core after a crash',
+      tips: 'Up to 3 retries while the tray host is running; disabled after an app restart',
+    },
     autoSetSystemProxy: 'Auto-configure System Proxy',
     requestProxy: {
       name: 'Request Proxy',

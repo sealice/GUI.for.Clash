@@ -7,12 +7,37 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/shirou/gopsutil/v3/process"
 )
+
+const (
+	coreRecoveryMaxAttempts = 3
+	coreRecoveryBaseDelay   = time.Second
+)
+
+func coreRecoveryDelay(attempt int) time.Duration {
+	return coreRecoveryBaseDelay * time.Duration(1<<(attempt-1))
+}
+
+type coreLaunchSpec struct {
+	path         string
+	args         []string
+	options      ExecOptions
+	endEvent     string
+	ownerSession uint64
+}
+
+type coreRecoveryState struct {
+	spec    coreLaunchSpec
+	attempt int
+	lastPID int
+	exitErr error
+}
 
 type managedCore struct {
 	cmd          *exec.Cmd
@@ -21,6 +46,10 @@ type managedCore struct {
 	pidPath      string
 	createTime   int64
 	adopted      bool
+	launchSpec   *coreLaunchSpec
+	recoveries   int
+	recovered    bool
+	intentional  bool
 	endEvent     string
 	ownerSession uint64
 }
@@ -33,24 +62,6 @@ func (s *trayHostState) startCore(path string, args []string, options ExecOption
 		return 0, errors.New("core exit event is too long")
 	}
 
-	exePath := resolvePath(path)
-	if _, err := os.Stat(exePath); errors.Is(err, os.ErrNotExist) {
-		exePath = path
-	} else if err != nil {
-		return 0, fmt.Errorf("inspect core executable: %w", err)
-	}
-	if !isMihomoExecutable(exePath) {
-		return 0, fmt.Errorf("refusing to start non-Mihomo executable %q", exePath)
-	}
-
-	pidPath := resolvePath(options.PidFile)
-	logPath := resolvePath(options.LogFile)
-	expectedPIDPath := filepath.Join(Env.DataDir, "mihomo", "pid.txt")
-	expectedLogPath := filepath.Join(Env.DataDir, "mihomo", "mihomo.log")
-	if !samePath(pidPath, expectedPIDPath) || !samePath(logPath, expectedLogPath) {
-		return 0, errors.New("core PID and log files must be inside the Mihomo data directory")
-	}
-
 	s.mu.Lock()
 	ownerSession := uint64(0)
 	if s.guiConn != nil {
@@ -58,37 +69,84 @@ func (s *trayHostState) startCore(path string, args []string, options ExecOption
 	}
 	s.mu.Unlock()
 
+	spec := coreLaunchSpec{
+		path:         path,
+		args:         slices.Clone(args),
+		options:      cloneCoreExecOptions(options),
+		endEvent:     endEvent,
+		ownerSession: ownerSession,
+	}
 	s.coreMu.Lock()
 	defer s.coreMu.Unlock()
 	if s.core != nil {
 		return 0, fmt.Errorf("Mihomo process %d is already managed by the tray host", s.core.pid)
 	}
-	if err := rejectExistingCore(pidPath); err != nil {
+	if s.recovery != nil {
+		return 0, errors.New("Mihomo automatic recovery is in progress")
+	}
+	core, err := s.startCoreLocked(spec, 0)
+	if err != nil {
 		return 0, err
+	}
+	s.core = core
+	go s.waitForCore(core)
+	return core.pid, nil
+}
+
+func cloneCoreExecOptions(options ExecOptions) ExecOptions {
+	cloned := options
+	cloned.Env = make(map[string]string, len(options.Env))
+	for key, value := range options.Env {
+		cloned.Env[key] = value
+	}
+	return cloned
+}
+
+func (s *trayHostState) startCoreLocked(spec coreLaunchSpec, recoveries int) (*managedCore, error) {
+	spec = cloneCoreLaunchSpec(spec)
+	exePath := resolvePath(spec.path)
+	if _, err := os.Stat(exePath); errors.Is(err, os.ErrNotExist) {
+		exePath = spec.path
+	} else if err != nil {
+		return nil, fmt.Errorf("inspect core executable: %w", err)
+	}
+	if !isMihomoExecutable(exePath) {
+		return nil, fmt.Errorf("refusing to start non-Mihomo executable %q", exePath)
+	}
+
+	pidPath := resolvePath(spec.options.PidFile)
+	logPath := resolvePath(spec.options.LogFile)
+	expectedPIDPath := filepath.Join(Env.DataDir, "mihomo", "pid.txt")
+	expectedLogPath := filepath.Join(Env.DataDir, "mihomo", "mihomo.log")
+	if !samePath(pidPath, expectedPIDPath) || !samePath(logPath, expectedLogPath) {
+		return nil, errors.New("core PID and log files must be inside the Mihomo data directory")
+	}
+	if err := rejectExistingCore(pidPath); err != nil {
+		return nil, err
 	}
 
 	if err := os.MkdirAll(filepath.Dir(logPath), os.ModePerm); err != nil {
-		return 0, fmt.Errorf("create core log directory: %w", err)
+		return nil, fmt.Errorf("create core log directory: %w", err)
 	}
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
 	if err != nil {
-		return 0, fmt.Errorf("open core log file: %w", err)
+		return nil, fmt.Errorf("open core log file: %w", err)
 	}
 
-	cmd := exec.Command(exePath, args...)
+	cmd := exec.Command(exePath, spec.args...)
 	SetCmdWindowHidden(cmd)
-	if options.WorkingDirectory != "" {
-		cmd.Dir = resolvePath(options.WorkingDirectory)
+	if spec.options.WorkingDirectory != "" {
+		cmd.Dir = resolvePath(spec.options.WorkingDirectory)
 	}
 	cmd.Env = os.Environ()
-	for key, value := range options.Env {
+	for key, value := range spec.options.Env {
 		cmd.Env = append(cmd.Env, key+"="+value)
 	}
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
-		return 0, fmt.Errorf("start Mihomo: %w", err)
+		return nil, fmt.Errorf("start Mihomo: %w", err)
 	}
 	_ = logFile.Close()
 
@@ -97,26 +155,26 @@ func (s *trayHostState) startCore(path string, args []string, options ExecOption
 		_ = SendExitSignal(cmd.Process)
 		_ = waitForProcessExitWithTimeout(cmd.Process, 10)
 		_ = cmd.Wait()
-		return 0, fmt.Errorf("create core PID directory: %w", err)
+		return nil, fmt.Errorf("create core PID directory: %w", err)
 	}
 	if err := os.WriteFile(pidPath, []byte(strconv.Itoa(pid)), os.ModePerm); err != nil {
 		_ = SendExitSignal(cmd.Process)
 		_ = waitForProcessExitWithTimeout(cmd.Process, 10)
 		_ = cmd.Wait()
-		return 0, fmt.Errorf("write core PID file: %w", err)
+		return nil, fmt.Errorf("write core PID file: %w", err)
 	}
 
-	core := &managedCore{
+	return &managedCore{
 		cmd:          cmd,
 		process:      cmd.Process,
 		pid:          pid,
 		pidPath:      pidPath,
-		endEvent:     endEvent,
-		ownerSession: ownerSession,
-	}
-	s.core = core
-	go s.waitForCore(core)
-	return pid, nil
+		launchSpec:   &spec,
+		recoveries:   recoveries,
+		recovered:    recoveries > 0,
+		endEvent:     spec.endEvent,
+		ownerSession: spec.ownerSession,
+	}, nil
 }
 
 func (s *trayHostState) waitForCore(core *managedCore) {
@@ -132,27 +190,126 @@ func (s *trayHostState) waitForCore(core *managedCore) {
 	if s.core == core {
 		s.core = nil
 	}
+	intentional := core.intentional || s.shuttingDown
+	var recovery *coreRecoveryState
+	if !intentional && core.launchSpec != nil && core.recoveries < coreRecoveryMaxAttempts && s.recovery == nil {
+		recovery = &coreRecoveryState{
+			spec:    cloneCoreLaunchSpec(*core.launchSpec),
+			attempt: core.recoveries + 1,
+			lastPID: core.pid,
+			exitErr: err,
+		}
+		s.recovery = recovery
+	}
 	s.coreMu.Unlock()
 
+	if recovery == nil {
+		s.notifyCoreTermination(core, err)
+		return
+	}
+	settings, settingsErr := loadHostExitSettings(s.dataDir)
+	if settingsErr != nil {
+		s.finishCoreRecovery(recovery, fmt.Errorf("read automatic core recovery setting: %w", settingsErr))
+		return
+	}
+	if !settings.AutoRecoverKernel {
+		s.finishCoreRecovery(recovery, nil)
+		return
+	}
+	s.notifyCoreState(false, core.pid, err)
+	go s.recoverCore(recovery)
+}
+
+func cloneCoreLaunchSpec(spec coreLaunchSpec) coreLaunchSpec {
+	spec.args = slices.Clone(spec.args)
+	spec.options = cloneCoreExecOptions(spec.options)
+	return spec
+}
+
+func (s *trayHostState) recoverCore(recovery *coreRecoveryState) {
+	for recovery.attempt <= coreRecoveryMaxAttempts {
+		delay := s.recoveryDelay(recovery.attempt)
+		timer := time.NewTimer(delay)
+		<-timer.C
+
+		settings, err := loadHostExitSettings(s.dataDir)
+		if err != nil {
+			s.finishCoreRecovery(recovery, fmt.Errorf("read automatic core recovery setting: %w", err))
+			return
+		}
+		if !settings.AutoRecoverKernel {
+			s.finishCoreRecovery(recovery, nil)
+			return
+		}
+
+		s.coreMu.Lock()
+		if s.recovery != recovery || s.shuttingDown {
+			s.coreMu.Unlock()
+			return
+		}
+		core, err := s.startCoreLocked(recovery.spec, recovery.attempt)
+		if err == nil {
+			s.core = core
+			s.recovery = nil
+			recovery.lastPID = core.pid
+		}
+		s.coreMu.Unlock()
+		if err == nil {
+			go s.waitForCore(core)
+			log.Printf("Recovered Mihomo process %d on automatic restart attempt %d", core.pid, recovery.attempt)
+			s.notifyCoreState(true, core.pid, nil)
+			return
+		}
+
+		recovery.exitErr = errors.Join(recovery.exitErr, fmt.Errorf("automatic restart attempt %d: %w", recovery.attempt, err))
+		log.Printf("Failed to restart Mihomo on attempt %d/%d: %v", recovery.attempt, coreRecoveryMaxAttempts, err)
+		if recovery.attempt == coreRecoveryMaxAttempts {
+			s.finishCoreRecovery(recovery, nil)
+			return
+		}
+		recovery.attempt++
+	}
+}
+
+func (s *trayHostState) finishCoreRecovery(recovery *coreRecoveryState, reason error) {
+	s.coreMu.Lock()
+	if s.recovery != recovery {
+		s.coreMu.Unlock()
+		return
+	}
+	s.recovery = nil
+	shuttingDown := s.shuttingDown
+	s.coreMu.Unlock()
+	if shuttingDown {
+		return
+	}
+	if reason != nil {
+		recovery.exitErr = errors.Join(recovery.exitErr, reason)
+	}
+	terminalCore := &managedCore{
+		pid:          recovery.lastPID,
+		recovered:    true,
+		endEvent:     recovery.spec.endEvent,
+		ownerSession: recovery.spec.ownerSession,
+	}
+	s.notifyCoreTermination(terminalCore, recovery.exitErr)
+}
+
+func (s *trayHostState) notifyCoreState(running bool, pid int, err error) {
 	notification := hostNotification{
-		Version: hostProtocolVersion,
-		Action:  "core-state",
-		CorePID: core.pid,
+		Version:     hostProtocolVersion,
+		Action:      "core-state",
+		CoreRunning: running,
+		CorePID:     pid,
 	}
 	if err != nil {
 		notification.Error = err.Error()
 	}
 	s.mu.Lock()
 	conn := s.guiConn
-	if core.endEvent != "" && core.ownerSession != 0 && core.ownerSession == s.guiSession {
-		notification.Action = "core-exit"
-		notification.Event = core.endEvent
-	} else {
-		notification.CoreRunning = false
-	}
 	if conn != nil && s.guiReady {
 		if notifyErr := sendHostNotification(conn, notification); notifyErr != nil {
-			log.Printf("Failed to notify GUI that core %d exited: %v", core.pid, notifyErr)
+			log.Printf("Failed to synchronize core state with GUI: %v", notifyErr)
 			if s.guiConn == conn {
 				s.guiConn = nil
 				s.guiReady = false
@@ -161,6 +318,72 @@ func (s *trayHostState) waitForCore(core *managedCore) {
 		}
 	}
 	s.mu.Unlock()
+}
+
+func (s *trayHostState) notifyCoreTermination(core *managedCore, err error) {
+	stateNotification := hostNotification{
+		Version:     hostProtocolVersion,
+		Action:      "core-state",
+		CoreRunning: false,
+		CorePID:     core.pid,
+	}
+	if err != nil {
+		stateNotification.Error = err.Error()
+	}
+	exitNotification := hostNotification{
+		Version: hostProtocolVersion,
+		Action:  "core-exit",
+		Event:   core.endEvent,
+		CorePID: core.pid,
+	}
+	if err != nil {
+		exitNotification.Error = err.Error()
+	}
+	s.mu.Lock()
+	conn := s.guiConn
+	if conn != nil && s.guiReady && core.endEvent != "" &&
+		(core.recovered || core.ownerSession != 0 && core.ownerSession == s.guiSession) {
+		if err := sendHostNotification(conn, exitNotification); err != nil {
+			log.Printf("Failed to notify GUI that core %d exited: %v", core.pid, err)
+			if s.guiConn == conn {
+				s.guiConn = nil
+				s.guiReady = false
+				s.pendingMenus = nil
+			}
+		}
+		if core.recovered && conn != nil && s.guiReady && s.guiConn == conn {
+			if err := sendHostNotification(conn, stateNotification); err != nil {
+				log.Printf("Failed to synchronize stopped core %d with GUI: %v", core.pid, err)
+				if s.guiConn == conn {
+					s.guiConn = nil
+					s.guiReady = false
+					s.pendingMenus = nil
+				}
+			}
+		}
+	} else {
+		if conn != nil && s.guiReady {
+			if notifyErr := sendHostNotification(conn, stateNotification); notifyErr != nil {
+				log.Printf("Failed to notify GUI that core %d exited: %v", core.pid, notifyErr)
+				if s.guiConn == conn {
+					s.guiConn = nil
+					s.guiReady = false
+					s.pendingMenus = nil
+				}
+			}
+		}
+	}
+	s.mu.Unlock()
+}
+
+func (s *trayHostState) beginShutdown() {
+	s.coreMu.Lock()
+	s.shuttingDown = true
+	s.recovery = nil
+	if s.core != nil {
+		s.core.intentional = true
+	}
+	s.coreMu.Unlock()
 }
 
 func (s *trayHostState) adoptPersistedCore() error {
@@ -289,6 +512,9 @@ func (s *trayHostState) stopCore(pid, timeout int) error {
 	if core != nil && core.pid != pid {
 		s.coreMu.Unlock()
 		return fmt.Errorf("refusing to stop unmanaged PID %d", pid)
+	}
+	if core != nil {
+		core.intentional = true
 	}
 	s.coreMu.Unlock()
 

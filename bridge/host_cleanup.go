@@ -16,6 +16,7 @@ type hostExitSettings struct {
 	CloseKernelOnExit   bool
 	AutoSetSystemProxy  bool
 	AutoSetSystemDNS    bool
+	AutoRecoverKernel   bool
 	ProxyBypassList     string
 	SystemProxyServices []string
 	SystemDefaultDNS    string
@@ -37,6 +38,7 @@ func loadHostExitSettings(dataDir string) (hostExitSettings, error) {
 		CloseKernelOnExit   *bool    `yaml:"closeKernelOnExit"`
 		AutoSetSystemProxy  *bool    `yaml:"autoSetSystemProxy"`
 		AutoSetSystemDNS    bool     `yaml:"autoSetSystemDNS"`
+		AutoRecoverKernel   bool     `yaml:"autoRecoverKernel"`
 		ProxyBypassList     string   `yaml:"proxyBypassList"`
 		SystemProxyServices []string `yaml:"systemProxyServices"`
 		SystemDefaultDNS    string   `yaml:"systemDefaultDNS"`
@@ -51,6 +53,7 @@ func loadHostExitSettings(dataDir string) (hostExitSettings, error) {
 		settings.AutoSetSystemProxy = *persisted.AutoSetSystemProxy
 	}
 	settings.AutoSetSystemDNS = persisted.AutoSetSystemDNS
+	settings.AutoRecoverKernel = persisted.AutoRecoverKernel
 	settings.ProxyBypassList = persisted.ProxyBypassList
 	settings.SystemProxyServices = persisted.SystemProxyServices
 	settings.SystemDefaultDNS = persisted.SystemDefaultDNS

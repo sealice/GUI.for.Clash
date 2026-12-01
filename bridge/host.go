@@ -95,24 +95,27 @@ type trayHostConfig struct {
 }
 
 type trayHostState struct {
-	mu           sync.Mutex
-	dataDir      string
-	config       trayHostConfig
-	guiConn      net.Conn
-	guiReady     bool
-	guiSession   uint64
-	pendingMenus []string
-	exitTimer    *time.Timer
-	timerVersion uint64
-	trayMu       sync.Mutex
-	serviceMu    sync.Mutex
-	guiArgs      []string
-	launchGUI    func([]string) error
-	updateTray   func(TrayContent, []MenuItem) error
-	currentTray  TrayContent
-	currentMenus []MenuItem
-	coreMu       sync.Mutex
-	core         *managedCore
+	mu            sync.Mutex
+	dataDir       string
+	config        trayHostConfig
+	guiConn       net.Conn
+	guiReady      bool
+	guiSession    uint64
+	pendingMenus  []string
+	exitTimer     *time.Timer
+	timerVersion  uint64
+	trayMu        sync.Mutex
+	serviceMu     sync.Mutex
+	guiArgs       []string
+	launchGUI     func([]string) error
+	updateTray    func(TrayContent, []MenuItem) error
+	currentTray   TrayContent
+	currentMenus  []MenuItem
+	coreMu        sync.Mutex
+	core          *managedCore
+	recovery      *coreRecoveryState
+	shuttingDown  bool
+	recoveryDelay func(int) time.Duration
 }
 
 func validGUIExitDelay(delay GUIExitDelay) bool {
@@ -212,7 +215,11 @@ func saveTrayHostConfig(dataDir string, config trayHostConfig) error {
 }
 
 func newTrayHostState(dataDir string, config trayHostConfig) *trayHostState {
-	return &trayHostState{dataDir: dataDir, config: config}
+	return &trayHostState{
+		dataDir:       dataDir,
+		config:        config,
+		recoveryDelay: coreRecoveryDelay,
+	}
 }
 
 func (s *trayHostState) registerGUI(conn net.Conn) GUIExitDelay {
@@ -648,6 +655,7 @@ func RunTrayHost(args []string, icon []byte) (runErr error) {
 	}
 	state.trayMu.Unlock()
 	defer func() {
+		state.beginShutdown()
 		state.serviceMu.Lock()
 		defer state.serviceMu.Unlock()
 		if err := cleanupHostServices(Env.DataDir); err != nil {
@@ -1030,11 +1038,7 @@ func readTrayHostNotifications(ctx context.Context, conn net.Conn, decoder *json
 				log.Printf("Tray host sent a core exit without an event")
 				continue
 			}
-			if notification.Error != "" {
-				runtime.EventsEmit(ctx, notification.Event, notification.Error)
-			} else {
-				runtime.EventsEmit(ctx, notification.Event)
-			}
+			runtime.EventsEmit(ctx, notification.Event, notification.Error, notification.CorePID)
 		case "core-state":
 			emitTrayHostCoreState(ctx, notification.CoreRunning, notification.CorePID, notification.Error)
 		default:

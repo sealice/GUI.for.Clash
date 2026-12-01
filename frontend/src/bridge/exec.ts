@@ -71,13 +71,13 @@ export const ExecBackground = async (
 export const StartCoreProcess = async (
   path: string,
   args: string[],
-  onEnd: (output?: string) => void,
+  onEnd: (output?: string, pid?: number) => void,
   options: ExecOptions = {},
 ) => {
   const endEvent = sampleID()
-  const handleEnd = (output?: string) => {
+  const handleEnd = (output?: string, pid?: number) => {
     EventsOff(endEvent)
-    onEnd(output)
+    onEnd(output, pid)
   }
   EventsOn(endEvent, handleEnd)
 

@@ -666,6 +666,10 @@ export default {
       never: '不退出',
     },
     closeKernelOnExit: '程序退出时关闭核心',
+    autoRecoverKernel: {
+      name: '核心异常退出后自动恢复',
+      tips: 'Host 存活期间最多重试 3 次；应用重启后不会自动恢复',
+    },
     autoSetSystemProxy: '自动配置系统代理',
     requestProxy: {
       name: '请求代理',

@@ -152,12 +152,12 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     const pid = await StartCoreProcess(
       CoreWorkingDirectory + '/' + getKernelFileName(isAlpha),
       getKernelRuntimeArgs(isAlpha),
-      async (end) => {
+      async (end, exitedPid) => {
         stopped = true
         const logs = await ReadFile(CoreLogFilePath, { Range: '-4096' }).catch((err) => String(err))
         logs.split('\n').forEach((line) => line && logsStore.recordKernelLog(line))
         end && logsStore.recordKernelLog(end)
-        onCoreStopped(processPid || undefined)
+        onCoreStopped(exitedPid || processPid || undefined)
       },
       {
         PidFile: CorePidFilePath,
@@ -182,7 +182,8 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
       }
       await sleep(500)
     }
-    return pid
+    const activePid = Number(await ReadFile(CorePidFilePath).catch(() => pid))
+    return Number.isSafeInteger(activePid) && activePid > 0 ? activePid : pid
   }
 
   const onCoreStarted = async (pid: number, startedByThisInstance = true) => {
@@ -209,9 +210,7 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
   const onCoreStopped = async (expectedPid?: number, removePidFile = true) => {
     if (expectedPid && corePid.value !== expectedPid) return
     if (!running.value && corePid.value === -1) return
-    if (!isCoreStartedByThisInstance && removePidFile) {
-      await RemoveFile(CorePidFilePath)
-    }
+    const shouldRemovePidFile = !isCoreStartedByThisInstance && removePidFile
 
     corePid.value = -1
     running.value = false
@@ -220,6 +219,7 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
 
     destroyWebsocket()
 
+    if (shouldRemovePidFile) await RemoveFile(CorePidFilePath)
     await envStore.updateSystemProxyStatus()
     if (envStore.systemProxy) {
       await envStore.clearSystemProxy().catch((err) => message.error(err))
@@ -284,7 +284,7 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
       )
       const isAlpha = branch === Branch.Alpha
       const pid = await runCoreProcess(isAlpha, profile.tunConfig.enable)
-      pid && (await onCoreStarted(pid))
+      if (pid && (!running.value || corePid.value !== pid)) await onCoreStarted(pid)
     } finally {
       starting.value = false
     }

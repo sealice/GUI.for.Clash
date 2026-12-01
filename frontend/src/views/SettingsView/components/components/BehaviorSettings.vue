@@ -179,6 +179,16 @@ if (envStore.env.os === OS.Windows) {
       <div class="text-16 font-bold">{{ $t('settings.closeKernelOnExit') }}</div>
       <Switch v-model="appSettings.app.closeKernelOnExit" />
     </div>
+    <div
+      v-if="envStore.env.trayHostManaged"
+      class="px-8 py-12 flex items-center justify-between"
+    >
+      <div class="text-16 font-bold">
+        {{ $t('settings.autoRecoverKernel.name') }}
+        <span class="font-normal text-12">({{ $t('settings.autoRecoverKernel.tips') }})</span>
+      </div>
+      <Switch v-model="appSettings.app.autoRecoverKernel" />
+    </div>
     <div v-platform="[OS.Linux]" class="px-8 py-12 flex items-center justify-between">
       <div class="text-16 font-bold">
         {{ $t('settings.webviewGpuPolicy.name') }}
