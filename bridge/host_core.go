@@ -15,10 +15,14 @@ import (
 )
 
 type managedCore struct {
-	cmd      *exec.Cmd
-	pid      int
-	pidPath  string
-	endEvent string
+	cmd          *exec.Cmd
+	process      *os.Process
+	pid          int
+	pidPath      string
+	createTime   int64
+	adopted      bool
+	endEvent     string
+	ownerSession uint64
 }
 
 func (s *trayHostState) startCore(path string, args []string, options ExecOptions, endEvent string) (int, error) {
@@ -46,6 +50,13 @@ func (s *trayHostState) startCore(path string, args []string, options ExecOption
 	if !samePath(pidPath, expectedPIDPath) || !samePath(logPath, expectedLogPath) {
 		return 0, errors.New("core PID and log files must be inside the Mihomo data directory")
 	}
+
+	s.mu.Lock()
+	ownerSession := uint64(0)
+	if s.guiConn != nil {
+		ownerSession = s.guiSession
+	}
+	s.mu.Unlock()
 
 	s.coreMu.Lock()
 	defer s.coreMu.Unlock()
@@ -95,14 +106,26 @@ func (s *trayHostState) startCore(path string, args []string, options ExecOption
 		return 0, fmt.Errorf("write core PID file: %w", err)
 	}
 
-	core := &managedCore{cmd: cmd, pid: pid, pidPath: pidPath, endEvent: endEvent}
+	core := &managedCore{
+		cmd:          cmd,
+		process:      cmd.Process,
+		pid:          pid,
+		pidPath:      pidPath,
+		endEvent:     endEvent,
+		ownerSession: ownerSession,
+	}
 	s.core = core
 	go s.waitForCore(core)
 	return pid, nil
 }
 
 func (s *trayHostState) waitForCore(core *managedCore) {
-	err := core.cmd.Wait()
+	var err error
+	if core.cmd != nil {
+		err = core.cmd.Wait()
+	} else {
+		err = s.waitForAdoptedCore(core)
+	}
 	removePIDFileIfMatches(core.pidPath, core.pid)
 
 	s.coreMu.Lock()
@@ -111,28 +134,146 @@ func (s *trayHostState) waitForCore(core *managedCore) {
 	}
 	s.coreMu.Unlock()
 
-	if core.endEvent == "" {
-		return
-	}
 	notification := hostNotification{
 		Version: hostProtocolVersion,
-		Action:  "core-exit",
-		Event:   core.endEvent,
+		Action:  "core-state",
+		CorePID: core.pid,
 	}
 	if err != nil {
 		notification.Error = err.Error()
 	}
 	s.mu.Lock()
 	conn := s.guiConn
-	if conn != nil {
+	if core.endEvent != "" && core.ownerSession != 0 && core.ownerSession == s.guiSession {
+		notification.Action = "core-exit"
+		notification.Event = core.endEvent
+	} else {
+		notification.CoreRunning = false
+	}
+	if conn != nil && s.guiReady {
 		if notifyErr := sendHostNotification(conn, notification); notifyErr != nil {
 			log.Printf("Failed to notify GUI that core %d exited: %v", core.pid, notifyErr)
 			if s.guiConn == conn {
 				s.guiConn = nil
+				s.guiReady = false
+				s.pendingMenus = nil
 			}
 		}
 	}
 	s.mu.Unlock()
+}
+
+func (s *trayHostState) adoptPersistedCore() error {
+	pidPath := filepath.Join(s.dataDir, "mihomo", "pid.txt")
+	data, err := os.ReadFile(pidPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read existing core PID file: %w", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || pid <= 0 {
+		return fmt.Errorf("invalid core PID in %s", pidPath)
+	}
+
+	processHandle, err := os.FindProcess(pid)
+	if err != nil {
+		return fmt.Errorf("inspect existing core process %d: %w", pid, err)
+	}
+	alive, err := IsProcessAlive(processHandle)
+	if err != nil {
+		return fmt.Errorf("check existing core process %d: %w", pid, err)
+	}
+	if !alive {
+		removePIDFileIfMatches(pidPath, pid)
+		return nil
+	}
+	coreProcess, err := process.NewProcess(int32(pid))
+	if err != nil {
+		return fmt.Errorf("inspect existing core process %d: %w", pid, err)
+	}
+	name, err := coreProcess.Name()
+	if err != nil {
+		return fmt.Errorf("read process name for PID %d: %w", pid, err)
+	}
+	if !isMihomoProcessName(name) {
+		return fmt.Errorf("refusing to adopt PID %d: process name %q is not Mihomo", pid, name)
+	}
+	createTime, err := coreProcess.CreateTime()
+	if err != nil {
+		return fmt.Errorf("read creation time for core process %d: %w", pid, err)
+	}
+
+	core := &managedCore{
+		process:    processHandle,
+		pid:        pid,
+		pidPath:    pidPath,
+		createTime: createTime,
+		adopted:    true,
+	}
+	s.coreMu.Lock()
+	if s.core != nil {
+		existingPID := s.core.pid
+		s.coreMu.Unlock()
+		return fmt.Errorf("Mihomo process %d is already managed by the tray host", existingPID)
+	}
+	s.core = core
+	s.coreMu.Unlock()
+	go s.waitForCore(core)
+	return nil
+}
+
+func (s *trayHostState) waitForAdoptedCore(core *managedCore) error {
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	nextErrorLog := time.Time{}
+	for range ticker.C {
+		alive, err := managedCoreIsAlive(core)
+		if err != nil {
+			if time.Now().After(nextErrorLog) {
+				log.Printf("Failed to monitor adopted core process %d: %v", core.pid, err)
+				nextErrorLog = time.Now().Add(10 * time.Second)
+			}
+			continue
+		}
+		if !alive {
+			return nil
+		}
+	}
+	return nil
+}
+
+func managedCoreIsAlive(core *managedCore) (bool, error) {
+	alive, err := IsProcessAlive(core.process)
+	if err != nil || !alive {
+		return alive, err
+	}
+	coreProcess, err := process.NewProcess(int32(core.pid))
+	if err != nil {
+		return false, fmt.Errorf("inspect adopted core process %d: %w", core.pid, err)
+	}
+	name, err := coreProcess.Name()
+	if err != nil {
+		return false, fmt.Errorf("read process name for PID %d: %w", core.pid, err)
+	}
+	if !isMihomoProcessName(name) {
+		return false, nil
+	}
+	createTime, err := coreProcess.CreateTime()
+	if err != nil {
+		return false, fmt.Errorf("read creation time for core process %d: %w", core.pid, err)
+	}
+	return createTime == core.createTime, nil
+}
+
+func (s *trayHostState) coreStatus() (bool, int) {
+	s.coreMu.Lock()
+	defer s.coreMu.Unlock()
+	if s.core == nil {
+		return false, 0
+	}
+	return true, s.core.pid
 }
 
 func (s *trayHostState) stopCore(pid, timeout int) error {
@@ -152,7 +293,17 @@ func (s *trayHostState) stopCore(pid, timeout int) error {
 	s.coreMu.Unlock()
 
 	if core != nil {
-		return stopCoreProcess(core.cmd.Process, timeout)
+		if core.adopted {
+			alive, err := managedCoreIsAlive(core)
+			if err != nil {
+				return err
+			}
+			if !alive {
+				removePIDFileIfMatches(core.pidPath, core.pid)
+				return nil
+			}
+		}
+		return stopCoreProcess(core.process, timeout)
 	}
 	return stopPersistedCoreProcess(Env.DataDir, pid, timeout)
 }

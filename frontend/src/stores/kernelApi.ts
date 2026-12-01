@@ -14,7 +14,7 @@ import {
   probeApiAvailability,
   getProviders,
 } from '@/api/kernel'
-import { ProcessInfo, StartCoreProcess, StopCoreProcess, ReadFile, RemoveFile } from '@/bridge'
+import { EventsOn, ProcessInfo, StartCoreProcess, StopCoreProcess, ReadFile, RemoveFile } from '@/bridge'
 import { CoreLogFilePath, CorePidFilePath, CoreWorkingDirectory } from '@/constant/kernel'
 import { Branch } from '@/enums/app'
 import { RuleType } from '@/enums/kernel'
@@ -122,6 +122,7 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
   const needRestart = ref(false)
   const coreStateLoading = ref(true)
   let isCoreStartedByThisInstance = false
+  let pendingHostCoreState: { running: boolean; pid: number; error?: string } | undefined
   let { promise: coreStoppedPromise, resolve: coreStoppedResolver } = Promise.withResolvers()
 
   const initCoreState = async () => {
@@ -129,19 +130,25 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     const processName = corePid.value === -1 ? '' : await ProcessInfo(corePid.value).catch(() => '')
     running.value = processName.startsWith('mihomo')
 
-    coreStateLoading.value = false
-
-    if (running.value) {
-      initWebsocket()
-      await Promise.all([refreshConfig(), refreshProviderProxies()])
-      await envStore.updateSystemProxyStatus()
-    } else if (appSettingsStore.app.autoStartKernel) {
-      await startCore()
+    try {
+      if (running.value) {
+        initWebsocket()
+        await Promise.all([refreshConfig(), refreshProviderProxies()])
+        await envStore.updateSystemProxyStatus()
+      } else if (appSettingsStore.app.autoStartKernel) {
+        await startCore()
+      }
+    } finally {
+      coreStateLoading.value = false
+      const state = pendingHostCoreState
+      pendingHostCoreState = undefined
+      if (state) void syncHostCoreState(state).catch((err) => message.error(err))
     }
   }
 
   const runCoreProcess = async (isAlpha: boolean, tunEnabled: boolean) => {
     let stopped = false
+    let processPid = 0
     const pid = await StartCoreProcess(
       CoreWorkingDirectory + '/' + getKernelFileName(isAlpha),
       getKernelRuntimeArgs(isAlpha),
@@ -150,7 +157,7 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
         const logs = await ReadFile(CoreLogFilePath, { Range: '-4096' }).catch((err) => String(err))
         logs.split('\n').forEach((line) => line && logsStore.recordKernelLog(line))
         end && logsStore.recordKernelLog(end)
-        onCoreStopped()
+        onCoreStopped(processPid || undefined)
       },
       {
         PidFile: CorePidFilePath,
@@ -158,6 +165,7 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
         Env: getKernelRuntimeEnv(isAlpha),
       },
     )
+    processPid = pid
     while (!stopped) {
       const ok = await probeApiAvailability().catch(() => false)
       if (ok) break
@@ -177,11 +185,11 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     return pid
   }
 
-  const onCoreStarted = async (pid: number) => {
+  const onCoreStarted = async (pid: number, startedByThisInstance = true) => {
     corePid.value = pid
     running.value = true
     needRestart.value = false
-    isCoreStartedByThisInstance = true
+    isCoreStartedByThisInstance = startedByThisInstance
     coreStoppedPromise = new Promise((r) => (coreStoppedResolver = r))
 
     initWebsocket()
@@ -198,14 +206,17 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     await pluginsStore.onCoreStartedTrigger()
   }
 
-  const onCoreStopped = async () => {
-    if (!isCoreStartedByThisInstance) {
+  const onCoreStopped = async (expectedPid?: number, removePidFile = true) => {
+    if (expectedPid && corePid.value !== expectedPid) return
+    if (!running.value && corePid.value === -1) return
+    if (!isCoreStartedByThisInstance && removePidFile) {
       await RemoveFile(CorePidFilePath)
     }
 
     corePid.value = -1
     running.value = false
     needRestart.value = false
+    isCoreStartedByThisInstance = false
 
     destroyWebsocket()
 
@@ -223,6 +234,39 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
 
     coreStoppedResolver(null)
   }
+
+  const syncHostCoreState = async (state: { running: boolean; pid: number; error?: string }) => {
+    if (state.error) logsStore.recordKernelLog(state.error)
+    if (state.running) {
+      if (state.pid <= 0) {
+        message.error('Tray host reported an invalid core PID.')
+        return
+      }
+      if (running.value && corePid.value === state.pid) return
+      const processName = await ProcessInfo(state.pid).catch(() => '')
+      if (!processName.startsWith('mihomo')) {
+        message.error(`Tray host core process ${state.pid} is no longer available.`)
+        return
+      }
+      if (running.value) await onCoreStopped(corePid.value, false)
+      await onCoreStarted(state.pid, false)
+      return
+    }
+    if (running.value) {
+      const pid = state.pid || corePid.value
+      const processName = pid > 0 ? await ProcessInfo(pid).catch(() => '') : ''
+      if (processName.startsWith('mihomo')) return
+      await onCoreStopped(pid > 0 ? pid : undefined)
+    }
+  }
+
+  EventsOn('onTrayHostCoreState', (state: { running: boolean; pid: number; error?: string }) => {
+    if (coreStateLoading.value) {
+      pendingHostCoreState = state
+      return
+    }
+    void syncHostCoreState(state).catch((err) => message.error(err))
+  })
 
   const startCore = async () => {
     if (running.value) throw 'The core is already running'

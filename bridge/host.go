@@ -64,19 +64,24 @@ type hostRequest struct {
 }
 
 type hostResponse struct {
-	Version      int          `json:"version"`
-	OK           bool         `json:"ok"`
-	Error        string       `json:"error,omitempty"`
-	GUIExitDelay GUIExitDelay `json:"guiExitDelay,omitempty"`
-	PID          int          `json:"pid,omitempty"`
-	Data         string       `json:"data,omitempty"`
+	Version        int          `json:"version"`
+	OK             bool         `json:"ok"`
+	Error          string       `json:"error,omitempty"`
+	GUIExitDelay   GUIExitDelay `json:"guiExitDelay,omitempty"`
+	PID            int          `json:"pid,omitempty"`
+	CoreStateKnown bool         `json:"coreStateKnown,omitempty"`
+	CoreRunning    bool         `json:"coreRunning,omitempty"`
+	CorePID        int          `json:"corePid,omitempty"`
+	Data           string       `json:"data,omitempty"`
 }
 
 type hostNotification struct {
-	Version int    `json:"version"`
-	Action  string `json:"action"`
-	Event   string `json:"event,omitempty"`
-	Error   string `json:"error,omitempty"`
+	Version     int    `json:"version"`
+	Action      string `json:"action"`
+	Event       string `json:"event,omitempty"`
+	Error       string `json:"error,omitempty"`
+	CoreRunning bool   `json:"coreRunning,omitempty"`
+	CorePID     int    `json:"corePid,omitempty"`
 }
 
 type hostAcknowledgement struct {
@@ -94,6 +99,9 @@ type trayHostState struct {
 	dataDir      string
 	config       trayHostConfig
 	guiConn      net.Conn
+	guiReady     bool
+	guiSession   uint64
+	pendingMenus []string
 	exitTimer    *time.Timer
 	timerVersion uint64
 	trayMu       sync.Mutex
@@ -208,6 +216,14 @@ func newTrayHostState(dataDir string, config trayHostConfig) *trayHostState {
 }
 
 func (s *trayHostState) registerGUI(conn net.Conn) GUIExitDelay {
+	return s.setGUIConnection(conn, true)
+}
+
+func (s *trayHostState) beginGUIRegistration(conn net.Conn) GUIExitDelay {
+	return s.setGUIConnection(conn, false)
+}
+
+func (s *trayHostState) setGUIConnection(conn net.Conn, ready bool) GUIExitDelay {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stopExitTimerLocked()
@@ -215,7 +231,51 @@ func (s *trayHostState) registerGUI(conn net.Conn) GUIExitDelay {
 		_ = s.guiConn.Close()
 	}
 	s.guiConn = conn
+	s.guiReady = ready
+	s.guiSession++
+	s.pendingMenus = nil
 	return s.config.GUIExitDelay
+}
+
+func (s *trayHostState) completeGUIRegistration(conn net.Conn, response hostResponse) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.guiConn != conn {
+		return
+	}
+	writeHostResponse(conn, response)
+	s.guiReady = true
+	running, pid := s.coreStatus()
+	if err := sendHostNotification(conn, hostNotification{
+		Version:     hostProtocolVersion,
+		Action:      "core-state",
+		CoreRunning: running,
+		CorePID:     pid,
+	}); err != nil {
+		log.Printf("Failed to synchronize core state with GUI: %v", err)
+		if s.guiConn == conn {
+			s.guiConn = nil
+			s.guiReady = false
+			s.pendingMenus = nil
+		}
+		return
+	}
+	for _, event := range s.pendingMenus {
+		if err := sendHostNotification(conn, hostNotification{
+			Version: hostProtocolVersion,
+			Action:  "menu-click",
+			Event:   event,
+		}); err != nil {
+			log.Printf("Failed to forward pending tray menu action to GUI: %v", err)
+			if s.guiConn == conn {
+				s.guiConn = nil
+				s.guiReady = false
+				s.pendingMenus = nil
+			}
+			return
+		}
+	}
+	s.pendingMenus = nil
 }
 
 func (s *trayHostState) unregisterGUI(conn net.Conn) {
@@ -223,6 +283,8 @@ func (s *trayHostState) unregisterGUI(conn net.Conn) {
 	defer s.mu.Unlock()
 	if s.guiConn == conn {
 		s.guiConn = nil
+		s.guiReady = false
+		s.pendingMenus = nil
 		s.stopExitTimerLocked()
 	}
 }
@@ -230,7 +292,7 @@ func (s *trayHostState) unregisterGUI(conn net.Conn) {
 func (s *trayHostState) handleWindowClose() (GUIExitDelay, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.guiConn == nil {
+	if s.guiConn == nil || !s.guiReady {
 		return "", errors.New("GUI is not registered with tray host")
 	}
 	s.stopExitTimerLocked()
@@ -252,13 +314,15 @@ func (s *trayHostState) scheduleExitTimerLocked(duration time.Duration) {
 		}
 		s.exitTimer = nil
 		conn := s.guiConn
-		if conn == nil {
+		if conn == nil || !s.guiReady {
 			return
 		}
 		if err := sendHostNotification(conn, hostNotification{Version: hostProtocolVersion, Action: "exit-gui"}); err != nil {
 			log.Printf("Failed to notify GUI after exit delay: %v", err)
 			if s.guiConn == conn {
 				s.guiConn = nil
+				s.guiReady = false
+				s.pendingMenus = nil
 			}
 		}
 	})
@@ -346,6 +410,15 @@ func (s *trayHostState) dispatchMenuAction(event string) {
 	}
 	s.mu.Lock()
 	conn := s.guiConn
+	if conn != nil && !s.guiReady {
+		if len(s.pendingMenus) >= 64 {
+			log.Printf("Dropping tray menu action %q while GUI registration is pending", event)
+		} else {
+			s.pendingMenus = append(s.pendingMenus, event)
+		}
+		s.mu.Unlock()
+		return
+	}
 	if conn != nil {
 		err := sendHostNotification(conn, hostNotification{
 			Version: hostProtocolVersion,
@@ -359,6 +432,8 @@ func (s *trayHostState) dispatchMenuAction(event string) {
 		log.Printf("Failed to forward tray menu action to GUI: %v", err)
 		if s.guiConn == conn {
 			s.guiConn = nil
+			s.guiReady = false
+			s.pendingMenus = nil
 		}
 	}
 	args := append(slices.Clone(s.guiArgs), "--tray-menu-event="+event)
@@ -525,6 +600,9 @@ func RunTrayHost(args []string, icon []byte) (runErr error) {
 	if err := prepareHostServicesForRun(Env.DataDir); err != nil {
 		return fmt.Errorf("recover tray host services: %w", err)
 	}
+	if err := state.adoptPersistedCore(); err != nil {
+		log.Printf("Failed to adopt existing Mihomo process: %v", err)
+	}
 
 	log.Printf("Tray host listening for data directory %s", Env.DataDir)
 	guiArgs := stripProcessRoleArgs(args)
@@ -663,8 +741,16 @@ func serveTrayHostConnection(conn net.Conn, defaultArgs []string, launchGUI func
 	switch request.Action {
 	case "gui-register":
 		_ = conn.SetDeadline(time.Time{})
-		delay := state.registerGUI(conn)
-		writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, OK: true, GUIExitDelay: delay})
+		delay := state.beginGUIRegistration(conn)
+		coreRunning, corePID := state.coreStatus()
+		state.completeGUIRegistration(conn, hostResponse{
+			Version:        hostProtocolVersion,
+			OK:             true,
+			GUIExitDelay:   delay,
+			CoreStateKnown: true,
+			CoreRunning:    coreRunning,
+			CorePID:        corePID,
+		})
 		ackDecoder := json.NewDecoder(conn)
 		for {
 			var acknowledgement hostAcknowledgement
@@ -795,84 +881,177 @@ func requestTrayHostExit() FlagResult {
 }
 
 func RegisterTrayGUI(ctx context.Context) error {
+	conn, decoder, response, err := openTrayGUIRegistration(ctx)
+	if err != nil {
+		go reconnectTrayGUI(ctx)
+		return err
+	}
+	Env.GUIExitDelay = response.GUIExitDelay
+	syncTrayHostRegistration(ctx, response)
+	go maintainTrayGUIConnection(ctx, conn, decoder)
+	return nil
+}
+
+func openTrayGUIRegistration(ctx context.Context) (net.Conn, *json.Decoder, hostResponse, error) {
 	conn, err := dialTrayHost(ctx, Env.DataDir, Env.TrayInstanceID)
 	if err != nil {
-		return fmt.Errorf("connect to tray host: %w", err)
+		return nil, nil, hostResponse{}, fmt.Errorf("connect to tray host: %w", err)
 	}
-	_ = conn.SetDeadline(time.Now().Add(hostRequestTimeout))
-	if err := json.NewEncoder(conn).Encode(hostRequest{Version: hostProtocolVersion, Action: "gui-register"}); err != nil {
+	fail := func(err error) (net.Conn, *json.Decoder, hostResponse, error) {
 		_ = conn.Close()
-		return fmt.Errorf("register GUI with tray host: %w", err)
+		return nil, nil, hostResponse{}, err
+	}
+	if err := conn.SetDeadline(time.Now().Add(hostRequestTimeout)); err != nil {
+		return fail(fmt.Errorf("set tray host registration deadline: %w", err))
+	}
+	if err := json.NewEncoder(conn).Encode(hostRequest{Version: hostProtocolVersion, Action: "gui-register"}); err != nil {
+		return fail(fmt.Errorf("register GUI with tray host: %w", err))
 	}
 	decoder := json.NewDecoder(conn)
 	var response hostResponse
 	if err := decoder.Decode(&response); err != nil {
-		_ = conn.Close()
-		return fmt.Errorf("read tray host registration response: %w", err)
+		return fail(fmt.Errorf("read tray host registration response: %w", err))
 	}
 	if response.Version != hostProtocolVersion || !response.OK {
-		_ = conn.Close()
 		if response.Error != "" {
-			return errors.New(response.Error)
+			return fail(errors.New(response.Error))
 		}
-		return fmt.Errorf("tray host rejected GUI registration (protocol %d)", response.Version)
+		return fail(fmt.Errorf("tray host rejected GUI registration (protocol %d)", response.Version))
 	}
 	if !validGUIExitDelay(response.GUIExitDelay) {
-		_ = conn.Close()
-		return fmt.Errorf("tray host returned an invalid GUI exit delay %q during registration", response.GUIExitDelay)
+		return fail(fmt.Errorf("tray host returned an invalid GUI exit delay %q during registration", response.GUIExitDelay))
 	}
-	_ = conn.SetDeadline(time.Time{})
-	Env.GUIExitDelay = response.GUIExitDelay
+	if response.CoreStateKnown && response.CoreRunning && response.CorePID <= 0 {
+		return fail(errors.New("tray host reported a running core without a valid PID"))
+	}
+	if err := conn.SetDeadline(time.Time{}); err != nil {
+		return fail(fmt.Errorf("clear tray host registration deadline: %w", err))
+	}
+	return conn, decoder, response, nil
+}
 
+func reconnectTrayGUI(ctx context.Context) {
+	delay := 500 * time.Millisecond
+	for ctx.Err() == nil {
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		conn, decoder, response, err := openTrayGUIRegistration(ctx)
+		if err != nil {
+			log.Printf("Failed to reconnect GUI to tray host: %v", err)
+			delay = min(delay*2, 5*time.Second)
+			continue
+		}
+		syncTrayHostRegistration(ctx, response)
+		maintainTrayGUIConnection(ctx, conn, decoder)
+		return
+	}
+}
+
+func maintainTrayGUIConnection(ctx context.Context, conn net.Conn, decoder *json.Decoder) {
+	defer conn.Close()
+	stopCloseOnContext := closeConnOnContextDone(ctx, conn)
+	defer func() { stopCloseOnContext() }()
+	delay := 500 * time.Millisecond
+	for ctx.Err() == nil {
+		err := readTrayHostNotifications(ctx, conn, decoder)
+		stopCloseOnContext()
+		stopCloseOnContext = func() {}
+		if ctx.Err() != nil {
+			return
+		}
+		log.Printf("Tray host connection closed: %v", err)
+		_ = conn.Close()
+		for ctx.Err() == nil {
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			nextConn, nextDecoder, response, err := openTrayGUIRegistration(ctx)
+			if err != nil {
+				log.Printf("Failed to reconnect GUI to tray host: %v", err)
+				delay = min(delay*2, 5*time.Second)
+				continue
+			}
+			syncTrayHostRegistration(ctx, response)
+			conn, decoder = nextConn, nextDecoder
+			stopCloseOnContext = closeConnOnContextDone(ctx, conn)
+			delay = 500 * time.Millisecond
+			break
+		}
+	}
+}
+
+func syncTrayHostRegistration(ctx context.Context, response hostResponse) {
+	if !response.CoreStateKnown {
+		emitTrayHostCoreState(ctx, false, 0, "")
+	}
+}
+
+func closeConnOnContextDone(ctx context.Context, conn net.Conn) func() {
+	done := make(chan struct{})
 	go func() {
-		defer conn.Close()
-		go func() {
-			<-ctx.Done()
+		select {
+		case <-ctx.Done():
 			_ = conn.Close()
-		}()
-		for {
-			var notification hostNotification
-			if err := decoder.Decode(&notification); err != nil {
-				if ctx.Err() == nil {
-					log.Printf("Tray host connection closed: %v", err)
-				}
-				return
-			}
-			if notification.Version != hostProtocolVersion {
-				log.Printf("Tray host sent unsupported notification protocol version %d", notification.Version)
-				return
-			}
-			switch notification.Action {
-			case "exit-gui":
-				runtime.EventsEmit(ctx, "onTrayHostExitGUI")
-			case "menu-click":
-				if notification.Event == "" {
-					log.Printf("Tray host sent a menu click without an event")
-					continue
-				}
-				runtime.EventsEmit(ctx, "onMenuItemClick", notification.Event)
-			case "core-exit":
-				if notification.Event == "" {
-					log.Printf("Tray host sent a core exit without an event")
-					continue
-				}
-				if notification.Error != "" {
-					runtime.EventsEmit(ctx, notification.Event, notification.Error)
-				} else {
-					runtime.EventsEmit(ctx, notification.Event)
-				}
-			default:
-				log.Printf("Tray host sent unsupported notification %q", notification.Action)
-			}
-			if err := json.NewEncoder(conn).Encode(hostAcknowledgement{Version: hostProtocolVersion, OK: true}); err != nil {
-				if ctx.Err() == nil {
-					log.Printf("Failed to acknowledge tray host notification: %v", err)
-				}
-				return
-			}
+		case <-done:
 		}
 	}()
-	return nil
+	return func() { close(done) }
+}
+
+func readTrayHostNotifications(ctx context.Context, conn net.Conn, decoder *json.Decoder) error {
+	for {
+		var notification hostNotification
+		if err := decoder.Decode(&notification); err != nil {
+			return err
+		}
+		if notification.Version != hostProtocolVersion {
+			return fmt.Errorf("tray host sent unsupported notification protocol version %d", notification.Version)
+		}
+		switch notification.Action {
+		case "exit-gui":
+			runtime.EventsEmit(ctx, "onTrayHostExitGUI")
+		case "menu-click":
+			if notification.Event == "" {
+				log.Printf("Tray host sent a menu click without an event")
+				continue
+			}
+			runtime.EventsEmit(ctx, "onMenuItemClick", notification.Event)
+		case "core-exit":
+			if notification.Event == "" {
+				log.Printf("Tray host sent a core exit without an event")
+				continue
+			}
+			if notification.Error != "" {
+				runtime.EventsEmit(ctx, notification.Event, notification.Error)
+			} else {
+				runtime.EventsEmit(ctx, notification.Event)
+			}
+		case "core-state":
+			emitTrayHostCoreState(ctx, notification.CoreRunning, notification.CorePID, notification.Error)
+		default:
+			log.Printf("Tray host sent unsupported notification %q", notification.Action)
+		}
+		if err := json.NewEncoder(conn).Encode(hostAcknowledgement{Version: hostProtocolVersion, OK: true}); err != nil {
+			return fmt.Errorf("acknowledge tray host notification: %w", err)
+		}
+	}
+}
+
+func emitTrayHostCoreState(ctx context.Context, running bool, pid int, errorMessage string) {
+	runtime.EventsEmit(ctx, "onTrayHostCoreState", map[string]any{
+		"running": running,
+		"pid":     pid,
+		"error":   errorMessage,
+	})
 }
 
 func GetTrayGUIExitDelay() FlagResult {
