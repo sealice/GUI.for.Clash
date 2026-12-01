@@ -24,12 +24,13 @@ import (
 )
 
 const (
-	hostProtocolVersion = 1
-	hostRequestTimeout  = 5 * time.Second
-	hostStartupTimeout  = 10 * time.Second
-	hostServiceTimeout  = 30 * time.Second
-	hostMessageLimit    = 1 << 20
-	defaultGUIExitDelay = GUIExitDelayImmediate
+	hostProtocolVersion  = 1
+	hostRequestTimeout   = 5 * time.Second
+	hostStartupTimeout   = 10 * time.Second
+	hostServiceTimeout   = 30 * time.Second
+	hostMessageLimit     = 1 << 20
+	defaultGUIExitDelay  = GUIExitDelayImmediate
+	guiRegistrationError = "GUI is not registered with tray host"
 )
 
 type GUIExitDelay string
@@ -300,7 +301,7 @@ func (s *trayHostState) handleWindowClose() (GUIExitDelay, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.guiConn == nil || !s.guiReady {
-		return "", errors.New("GUI is not registered with tray host")
+		return "", errors.New(guiRegistrationError)
 	}
 	s.stopExitTimerLocked()
 	delay := s.config.GUIExitDelay
@@ -1106,15 +1107,29 @@ func RequestGUIWindowClose() FlagResult {
 		Action:  "gui-window-close",
 		Args:    []string{"--tray-instance-id=" + Env.TrayInstanceID},
 	}
-	connected, response, err := requestTrayHostResponse(request, hostRequestTimeout)
-	if err != nil {
-		return FlagResult{false, err.Error()}
+	retryDelays := [...]time.Duration{
+		100 * time.Millisecond,
+		200 * time.Millisecond,
+		400 * time.Millisecond,
+		800 * time.Millisecond,
+		1600 * time.Millisecond,
+		1600 * time.Millisecond,
 	}
-	if !connected || !validGUIExitDelay(response.GUIExitDelay) {
-		return FlagResult{false, "tray host returned an invalid GUI exit delay"}
+	for attempt := 0; ; attempt++ {
+		connected, response, err := requestTrayHostResponse(request, hostRequestTimeout)
+		if response.Error == guiRegistrationError && attempt < len(retryDelays) {
+			time.Sleep(retryDelays[attempt])
+			continue
+		}
+		if err != nil {
+			return FlagResult{false, err.Error()}
+		}
+		if !connected || !validGUIExitDelay(response.GUIExitDelay) {
+			return FlagResult{false, "tray host returned an invalid GUI exit delay"}
+		}
+		Env.GUIExitDelay = response.GUIExitDelay
+		return FlagResult{true, string(response.GUIExitDelay)}
 	}
-	Env.GUIExitDelay = response.GUIExitDelay
-	return FlagResult{true, string(response.GUIExitDelay)}
 }
 
 func NotifyTrayGUIShown() error {

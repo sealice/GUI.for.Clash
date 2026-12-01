@@ -173,6 +173,7 @@ GUI 前端仍生成配置并运行插件启动/停止钩子；之后由 GUI 通�
 - 托盘操作按需启动 GUI 时跳过 `autoStartKernel`，避免自动启动与明确的启动/重启命令竞态；托盘启动/重启仍走标准核心生命周期，系统代理遵循 `autoSetSystemProxy`，TUN 使用当前配置文件的 TUN 设置。
 - 新增“启动时最小化”设置：窗口在 GUI 初始化阶段保持隐藏；初始化完成后复用关闭窗口流程，由 Host 根据“关闭窗口后退出 GUI”策略立即退出、延时退出或保持隐藏。该行为不影响托盘的显式显示及菜单事件启动。
 - GUI 在后台时，托盘动态菜单动作保持窗口隐藏；GUI 冷启动动作完成后才请求 Host 应用现有退出策略，多个菜单动作串行执行并在队列清空后统一收尾。“显示主界面”和 Host 重启路径不受影响。
+- GUI 关闭请求遇到 Host 正在重连 GUI 注册通道时，会针对“GUI is not registered with tray host”进行有界退避重试；持续不可用时仍明确反馈错误。
 - Host 退出时读取当前 `user.yaml` 的核心关闭、代理和 DNS 选项；仅当 `closeKernelOnExit` 开启且存在核心 PID 记录时才处理服务。Host 校验 PID 对应进程名以 `mihomo` 开头，再发送平台退出信号并最多等待 5 秒；随后按 `autoSetSystemProxy` / `autoSetSystemDNS` 执行清理。异常配置、进程检查或清理失败会返回错误，不会无条件终止未知进程。
 - Mihomo 日常启动/停止已迁至 Host：GUI 先生成配置并运行插件钩子，再通过 IPC 提交受限于 `data/mihomo` 的可执行文件路径、参数、环境变量和日志/PID 路径。Host 持有进程句柄、向既有日志文件写入 stdout/stderr、移除匹配的 PID 文件，并通过已确认的 `core-exit` 通知 GUI；停止操作校验 PID 与 Host 管理的进程或持久化 PID 一致。
 - 系统代理/DNS 读写也通过 Host IPC 执行；Host 校验代理类型、字段大小和服务列表，操作失败通过 IPC 显式返回。GUI 继续根据设置和核心状态发起这些操作。
