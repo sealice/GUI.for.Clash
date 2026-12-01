@@ -386,6 +386,15 @@ func (s *trayHostState) updateTrayContent(tray *TrayContent, menus []MenuItem, u
 	return nil
 }
 
+func (s *trayHostState) refreshTray() error {
+	s.trayMu.Lock()
+	defer s.trayMu.Unlock()
+	if s.currentTray.Icon == "" || s.updateTray == nil {
+		return nil
+	}
+	return s.updateTray(s.currentTray, slices.Clone(s.currentMenus))
+}
+
 func validateTrayMenu(menus []MenuItem, depth int) error {
 	if depth > 8 {
 		return errors.New("tray menu nesting exceeds the supported depth")
@@ -658,6 +667,11 @@ func RunTrayHost(args []string, icon []byte) (runErr error) {
 		)
 	}
 	state.trayMu.Unlock()
+	go watchTaskbarTheme(quitHost, func() {
+		if err := state.refreshTray(); err != nil {
+			log.Printf("Failed to refresh tray icon after taskbar theme change: %v", err)
+		}
+	})
 	defer func() {
 		state.beginShutdown()
 		state.serviceMu.Lock()

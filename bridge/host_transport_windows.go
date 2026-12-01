@@ -6,12 +6,80 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"time"
 
 	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
+
+const windowsPersonalizeRegistryKey = `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
+
+func taskbarThemedTrayIconPath(path string) (string, error) {
+	dark, err := windowsTaskbarUsesDarkTheme()
+	if err != nil {
+		return "", err
+	}
+	return trayIconPathForTheme(path, dark), nil
+}
+
+func watchTaskbarTheme(stop <-chan struct{}, onChange func()) {
+	lastDark, err := windowsTaskbarUsesDarkTheme()
+	known := err == nil
+	lastError := ""
+	if err != nil {
+		lastError = err.Error()
+		log.Printf("Failed to read Windows taskbar theme: %v", err)
+	}
+
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+			dark, err := windowsTaskbarUsesDarkTheme()
+			if err != nil {
+				if err.Error() != lastError {
+					log.Printf("Failed to read Windows taskbar theme: %v", err)
+					lastError = err.Error()
+				}
+				known = false
+				continue
+			}
+			lastError = ""
+			if !known || dark != lastDark {
+				lastDark = dark
+				known = true
+				onChange()
+			}
+		}
+	}
+}
+
+func windowsTaskbarUsesDarkTheme() (bool, error) {
+	key, err := registry.OpenKey(registry.CURRENT_USER, windowsPersonalizeRegistryKey, registry.QUERY_VALUE)
+	if err != nil {
+		return false, fmt.Errorf("open Windows personalization registry key: %w", err)
+	}
+	defer key.Close()
+
+	systemUsesLightTheme, _, err := key.GetIntegerValue("SystemUsesLightTheme")
+	if err != nil {
+		return false, fmt.Errorf("read Windows taskbar theme: %w", err)
+	}
+	switch systemUsesLightTheme {
+	case 0:
+		return true, nil
+	case 1:
+		return false, nil
+	default:
+		return false, fmt.Errorf("unexpected SystemUsesLightTheme value %d", systemUsesLightTheme)
+	}
+}
 
 func trayHostPipeName(dataDir, instanceID string) string {
 	return `\\.\pipe\GUI.for.Clash-` + hostEndpointName(dataDir, instanceID)

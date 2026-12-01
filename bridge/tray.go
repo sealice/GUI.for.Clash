@@ -5,10 +5,21 @@ import (
 	"log"
 	"os"
 	goruntime "runtime"
+	"strings"
 
 	"github.com/energye/systray"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
+
+func trayIconPathForTheme(path string, dark bool) string {
+	if !strings.HasSuffix(path, "_light.ico") && !strings.HasSuffix(path, "_dark.ico") {
+		return path
+	}
+	if dark {
+		return strings.TrimSuffix(path, "_light.ico") + "_dark.ico"
+	}
+	return strings.TrimSuffix(path, "_dark.ico") + "_light.ico"
+}
 
 var (
 	trayHostManaged bool
@@ -108,9 +119,14 @@ func UpdateHostTray(
 	addHostTrayActions(tray, show, restart, exit)
 
 	if tray.Icon != "" {
-		data, err := os.ReadFile(resolvePath(tray.Icon))
+		iconPath, err := taskbarThemedTrayIconPath(tray.Icon)
 		if err != nil {
-			return fmt.Errorf("read tray icon %q: %w", tray.Icon, err)
+			log.Printf("Failed to detect Windows taskbar theme: %v", err)
+			iconPath = tray.Icon
+		}
+		data, err := os.ReadFile(resolvePath(iconPath))
+		if err != nil {
+			return fmt.Errorf("read tray icon %q: %w", iconPath, err)
 		}
 		systray.SetIcon(data)
 	} else {
@@ -211,8 +227,15 @@ func createMenuItem(menu MenuItem, a *App, parent *systray.MenuItem) {
 
 func updateTray(a *App, tray TrayContent) {
 	if tray.Icon != "" {
-		ico, err := os.ReadFile(resolvePath(tray.Icon))
-		if err == nil {
+		iconPath, err := taskbarThemedTrayIconPath(tray.Icon)
+		if err != nil {
+			log.Printf("Failed to detect Windows taskbar theme: %v", err)
+			iconPath = tray.Icon
+		}
+		ico, err := os.ReadFile(resolvePath(iconPath))
+		if err != nil {
+			log.Printf("Failed to read tray icon %q: %v", iconPath, err)
+		} else {
 			systray.SetIcon(ico)
 		}
 	}
