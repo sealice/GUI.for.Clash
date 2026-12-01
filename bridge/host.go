@@ -27,6 +27,7 @@ const (
 	hostProtocolVersion = 1
 	hostRequestTimeout  = 5 * time.Second
 	hostStartupTimeout  = 10 * time.Second
+	hostServiceTimeout  = 30 * time.Second
 	hostMessageLimit    = 1 << 20
 	defaultGUIExitDelay = GUIExitDelayImmediate
 )
@@ -42,12 +43,24 @@ const (
 )
 
 type hostRequest struct {
-	Version      int          `json:"version"`
-	Action       string       `json:"action"`
-	Args         []string     `json:"args,omitempty"`
-	GUIExitDelay GUIExitDelay `json:"guiExitDelay,omitempty"`
-	Tray         *TrayContent `json:"tray,omitempty"`
-	Menus        []MenuItem   `json:"menus,omitempty"`
+	Version       int          `json:"version"`
+	Action        string       `json:"action"`
+	Args          []string     `json:"args,omitempty"`
+	GUIExitDelay  GUIExitDelay `json:"guiExitDelay,omitempty"`
+	Tray          *TrayContent `json:"tray,omitempty"`
+	Menus         []MenuItem   `json:"menus,omitempty"`
+	CorePath      string       `json:"corePath,omitempty"`
+	CoreArgs      []string     `json:"coreArgs,omitempty"`
+	CoreOptions   ExecOptions  `json:"coreOptions,omitempty"`
+	CoreEndEvent  string       `json:"coreEndEvent,omitempty"`
+	CorePID       int          `json:"corePid,omitempty"`
+	Timeout       int          `json:"timeout,omitempty"`
+	ProxyEnabled  bool         `json:"proxyEnabled,omitempty"`
+	ProxyServer   string       `json:"proxyServer,omitempty"`
+	ProxyType     string       `json:"proxyType,omitempty"`
+	ProxyBypass   string       `json:"proxyBypass,omitempty"`
+	ProxyServices []string     `json:"proxyServices,omitempty"`
+	DNSServers    string       `json:"dnsServers,omitempty"`
 }
 
 type hostResponse struct {
@@ -55,12 +68,15 @@ type hostResponse struct {
 	OK           bool         `json:"ok"`
 	Error        string       `json:"error,omitempty"`
 	GUIExitDelay GUIExitDelay `json:"guiExitDelay,omitempty"`
+	PID          int          `json:"pid,omitempty"`
+	Data         string       `json:"data,omitempty"`
 }
 
 type hostNotification struct {
 	Version int    `json:"version"`
 	Action  string `json:"action"`
 	Event   string `json:"event,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 type hostAcknowledgement struct {
@@ -86,6 +102,8 @@ type trayHostState struct {
 	updateTray   func(TrayContent, []MenuItem) error
 	currentTray  TrayContent
 	currentMenus []MenuItem
+	coreMu       sync.Mutex
+	core         *managedCore
 }
 
 func validGUIExitDelay(delay GUIExitDelay) bool {
@@ -620,6 +638,18 @@ func serveTrayHostConnection(conn net.Conn, defaultArgs []string, launchGUI func
 		writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: "unsupported protocol version"})
 		return
 	}
+	if request.Action == "stop-core" {
+		timeout := request.Timeout
+		if timeout <= 0 || timeout > 120 {
+			timeout = 10
+		}
+		_ = conn.SetDeadline(time.Now().Add(time.Duration(timeout+5) * time.Second))
+	} else if request.Action == "get-system-proxy" ||
+		request.Action == "get-system-proxy-bypass" ||
+		request.Action == "set-system-proxy" ||
+		request.Action == "set-system-dns" {
+		_ = conn.SetDeadline(time.Now().Add(hostServiceTimeout))
+	}
 	switch request.Action {
 	case "gui-register":
 		_ = conn.SetDeadline(time.Time{})
@@ -661,6 +691,53 @@ func serveTrayHostConnection(conn net.Conn, defaultArgs []string, launchGUI func
 		writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, OK: true, GUIExitDelay: request.GUIExitDelay})
 	case "update-tray", "update-tray-menus", "update-tray-and-menus":
 		if err := state.updateTrayContent(request.Tray, request.Menus, request.Action != "update-tray"); err != nil {
+			writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: err.Error()})
+			return
+		}
+		writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, OK: true})
+	case "start-core":
+		pid, err := state.startCore(request.CorePath, request.CoreArgs, request.CoreOptions, request.CoreEndEvent)
+		if err != nil {
+			writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: err.Error()})
+			return
+		}
+		writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, OK: true, PID: pid})
+	case "stop-core":
+		if err := state.stopCore(request.CorePID, request.Timeout); err != nil {
+			writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: err.Error()})
+			return
+		}
+		writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, OK: true})
+	case "get-system-proxy":
+		proxy, err := getSystemProxy()
+		if err != nil {
+			writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: err.Error()})
+			return
+		}
+		writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, OK: true, Data: proxy})
+	case "get-system-proxy-bypass":
+		bypass, err := getSystemProxyBypass()
+		if err != nil {
+			writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: err.Error()})
+			return
+		}
+		writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, OK: true, Data: bypass})
+	case "set-system-proxy":
+		if err := validateHostSystemProxyRequest(request); err != nil {
+			writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: err.Error()})
+			return
+		}
+		if err := applySystemProxy(request.ProxyServer, request.ProxyEnabled, request.ProxyType, request.ProxyBypass, request.ProxyServices); err != nil {
+			writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: err.Error()})
+			return
+		}
+		writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, OK: true})
+	case "set-system-dns":
+		if err := validateHostSystemDNSRequest(request); err != nil {
+			writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: err.Error()})
+			return
+		}
+		if err := applySystemDNS(request.DNSServers, request.ProxyServices); err != nil {
 			writeHostResponse(conn, hostResponse{Version: hostProtocolVersion, Error: err.Error()})
 			return
 		}
@@ -764,6 +841,16 @@ func RegisterTrayGUI(ctx context.Context) error {
 					continue
 				}
 				runtime.EventsEmit(ctx, "onMenuItemClick", notification.Event)
+			case "core-exit":
+				if notification.Event == "" {
+					log.Printf("Tray host sent a core exit without an event")
+					continue
+				}
+				if notification.Error != "" {
+					runtime.EventsEmit(ctx, notification.Event, notification.Error)
+				} else {
+					runtime.EventsEmit(ctx, notification.Event)
+				}
 			default:
 				log.Printf("Tray host sent unsupported notification %q", notification.Action)
 			}

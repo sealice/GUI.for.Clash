@@ -14,7 +14,7 @@ import {
   probeApiAvailability,
   getProviders,
 } from '@/api/kernel'
-import { ProcessInfo, KillProcess, ExecBackground, ReadFile, RemoveFile } from '@/bridge'
+import { ProcessInfo, StartCoreProcess, StopCoreProcess, ReadFile, RemoveFile } from '@/bridge'
 import { CoreLogFilePath, CorePidFilePath, CoreWorkingDirectory } from '@/constant/kernel'
 import { Branch } from '@/enums/app'
 import { RuleType } from '@/enums/kernel'
@@ -142,10 +142,9 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
 
   const runCoreProcess = async (isAlpha: boolean, tunEnabled: boolean) => {
     let stopped = false
-    const pid = await ExecBackground(
+    const pid = await StartCoreProcess(
       CoreWorkingDirectory + '/' + getKernelFileName(isAlpha),
       getKernelRuntimeArgs(isAlpha),
-      undefined,
       async (end) => {
         stopped = true
         const logs = await ReadFile(CoreLogFilePath, { Range: '-4096' }).catch((err) => String(err))
@@ -253,7 +252,7 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     stopping.value = true
     try {
       await pluginsStore.onBeforeCoreStopTrigger()
-      await KillProcess(corePid.value)
+      await StopCoreProcess(corePid.value)
       await (isCoreStartedByThisInstance ? coreStoppedPromise : onCoreStopped())
     } finally {
       stopping.value = false

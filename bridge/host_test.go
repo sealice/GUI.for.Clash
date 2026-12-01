@@ -155,6 +155,49 @@ func TestServeTrayHostConnectionRejectsUnsupportedActions(t *testing.T) {
 	}
 }
 
+func TestServeTrayHostConnectionRejectsInvalidCoreRequests(t *testing.T) {
+	tests := []struct {
+		name        string
+		request     hostRequest
+		wantMessage string
+	}{
+		{
+			name:        "missing core launch details",
+			request:     hostRequest{Version: hostProtocolVersion, Action: "start-core"},
+			wantMessage: "core path, PID file, and log file are required",
+		},
+		{
+			name:        "invalid core PID",
+			request:     hostRequest{Version: hostProtocolVersion, Action: "stop-core", Timeout: 10},
+			wantMessage: "invalid core PID",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			host, client := net.Pipe()
+			defer client.Close()
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				serveTrayHostConnection(host, nil, func([]string) error { return nil }, func() {})
+			}()
+			if err := json.NewEncoder(client).Encode(test.request); err != nil {
+				t.Fatal(err)
+			}
+			var response hostResponse
+			if err := json.NewDecoder(client).Decode(&response); err != nil {
+				t.Fatal(err)
+			}
+			<-done
+			if response.OK || response.Error != test.wantMessage {
+				t.Fatalf("unexpected response: %#v", response)
+			}
+		})
+	}
+}
+
 func TestServeTrayHostConnectionRoutesTrayActions(t *testing.T) {
 	tests := []struct {
 		action  string

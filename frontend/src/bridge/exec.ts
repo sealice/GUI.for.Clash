@@ -68,6 +68,36 @@ export const ExecBackground = async (
   return Number(data)
 }
 
+export const StartCoreProcess = async (
+  path: string,
+  args: string[],
+  onEnd: (output?: string) => void,
+  options: ExecOptions = {},
+) => {
+  const endEvent = sampleID()
+  const handleEnd = (output?: string) => {
+    EventsOff(endEvent)
+    onEnd(output)
+  }
+  EventsOn(endEvent, handleEnd)
+
+  try {
+    const { flag, data } = await Bridge.StartCoreProcess(
+      path,
+      args,
+      endEvent,
+      mergeExecOptions(options),
+    )
+    if (!flag) {
+      throw data
+    }
+    return Number(data)
+  } catch (error) {
+    EventsOff(endEvent)
+    throw error
+  }
+}
+
 export const ProcessInfo = async (pid: number) => {
   const { flag, data } = await Bridge.ProcessInfo(pid)
   if (!flag) {
@@ -86,6 +116,14 @@ export const ProcessMemory = async (pid: number) => {
 
 export const KillProcess = async (pid: number, timeout = 10) => {
   const { flag, data } = await Bridge.KillProcess(pid, timeout)
+  if (!flag) {
+    throw data
+  }
+  return data
+}
+
+export const StopCoreProcess = async (pid: number, timeout = 10) => {
+  const { flag, data } = await Bridge.StopCoreProcess(pid, timeout)
   if (!flag) {
     throw data
   }

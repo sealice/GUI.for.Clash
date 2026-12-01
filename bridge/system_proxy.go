@@ -17,18 +17,14 @@ import (
 func (a *App) GetSystemProxy() FlagResult {
 	log.Printf("GetSystemProxy")
 
-	proxy := ""
-	var err error
-
-	switch Env.OS {
-	case "windows":
-		proxy, err = getWindowsSystemProxy()
-	case "darwin":
-		proxy, err = getDarwinSystemProxy()
-	case "linux":
-		proxy, err = getLinuxSystemProxy()
+	if Env.TrayHostManaged {
+		response, err := requestHostSystemService(hostRequest{Action: "get-system-proxy"})
+		if err != nil {
+			return FlagResult{false, err.Error()}
+		}
+		return FlagResult{true, response.Data}
 	}
-
+	proxy, err := getSystemProxy()
 	if err != nil {
 		return FlagResult{false, err.Error()}
 	}
@@ -42,18 +38,21 @@ func (a *App) SetSystemProxy(enable bool, server string, proxyType string, bypas
 	if proxyType == "" {
 		proxyType = "mixed"
 	}
-
-	var err error
-
-	switch Env.OS {
-	case "windows":
-		err = setWindowsSystemProxy(server, enable, proxyType, bypass)
-	case "darwin":
-		err = setDarwinSystemProxy(server, enable, proxyType, bypass, services)
-	case "linux":
-		err = setLinuxSystemProxy(server, enable, proxyType, bypass)
+	if Env.TrayHostManaged {
+		_, err := requestHostSystemService(hostRequest{
+			Action:        "set-system-proxy",
+			ProxyEnabled:  enable,
+			ProxyServer:   server,
+			ProxyType:     proxyType,
+			ProxyBypass:   bypass,
+			ProxyServices: services,
+		})
+		if err != nil {
+			return FlagResult{false, err.Error()}
+		}
+		return FlagResult{true, "Success"}
 	}
-
+	err := applySystemProxy(server, enable, proxyType, bypass, services)
 	if err != nil {
 		return FlagResult{false, err.Error()}
 	}
@@ -64,16 +63,18 @@ func (a *App) SetSystemProxy(enable bool, server string, proxyType string, bypas
 func (a *App) SetSystemDNS(servers string, services []string) FlagResult {
 	log.Printf("SetSystemDNS: %s %v", servers, services)
 
-	var err error
-	switch Env.OS {
-	case "darwin":
-		err = setDarwinSystemDNS(servers, services)
-	case "linux":
-		err = setLinuxSystemDNS(servers, services)
-	default:
+	if Env.TrayHostManaged {
+		_, err := requestHostSystemService(hostRequest{
+			Action:        "set-system-dns",
+			DNSServers:    servers,
+			ProxyServices: services,
+		})
+		if err != nil {
+			return FlagResult{false, err.Error()}
+		}
 		return FlagResult{true, "Success"}
 	}
-
+	err := applySystemDNS(servers, services)
 	if err != nil {
 		return FlagResult{false, err.Error()}
 	}
@@ -83,23 +84,109 @@ func (a *App) SetSystemDNS(servers string, services []string) FlagResult {
 func (a *App) GetSystemProxyBypass() FlagResult {
 	log.Printf("GetSystemProxyBypass")
 
-	bypass := ""
-	var err error
-
-	switch Env.OS {
-	case "windows":
-		bypass, err = getWindowsSystemProxyBypass()
-	case "darwin":
-		bypass, err = getDarwinSystemProxyBypass()
-	case "linux":
-		bypass, err = getLinuxSystemProxyBypass()
+	if Env.TrayHostManaged {
+		response, err := requestHostSystemService(hostRequest{Action: "get-system-proxy-bypass"})
+		if err != nil {
+			return FlagResult{false, err.Error()}
+		}
+		return FlagResult{true, response.Data}
 	}
-
+	bypass, err := getSystemProxyBypass()
 	if err != nil {
 		return FlagResult{false, err.Error()}
 	}
-
 	return FlagResult{true, bypass}
+}
+
+func getSystemProxy() (string, error) {
+	switch Env.OS {
+	case "windows":
+		return getWindowsSystemProxy()
+	case "darwin":
+		return getDarwinSystemProxy()
+	case "linux":
+		return getLinuxSystemProxy()
+	}
+	return "", nil
+}
+
+func getSystemProxyBypass() (string, error) {
+	switch Env.OS {
+	case "windows":
+		return getWindowsSystemProxyBypass()
+	case "darwin":
+		return getDarwinSystemProxyBypass()
+	case "linux":
+		return getLinuxSystemProxyBypass()
+	}
+	return "", nil
+}
+
+func applySystemProxy(server string, enabled bool, proxyType string, bypass string, services []string) error {
+	if proxyType == "" {
+		proxyType = "mixed"
+	}
+	switch Env.OS {
+	case "windows":
+		return setWindowsSystemProxy(server, enabled, proxyType, bypass)
+	case "darwin":
+		return setDarwinSystemProxy(server, enabled, proxyType, bypass, services)
+	case "linux":
+		return setLinuxSystemProxy(server, enabled, proxyType, bypass)
+	}
+	return nil
+}
+
+func applySystemDNS(servers string, services []string) error {
+	switch Env.OS {
+	case "darwin":
+		return setDarwinSystemDNS(servers, services)
+	case "linux":
+		return setLinuxSystemDNS(servers, services)
+	}
+	return nil
+}
+
+func requestHostSystemService(request hostRequest) (hostResponse, error) {
+	request.Version = hostProtocolVersion
+	request.Args = []string{"--tray-instance-id=" + Env.TrayInstanceID}
+	connected, response, err := requestTrayHostResponse(request, hostServiceTimeout)
+	if err != nil {
+		return hostResponse{}, err
+	}
+	if !connected {
+		return hostResponse{}, errors.New("tray host is not available")
+	}
+	return response, nil
+}
+
+func validateHostSystemProxyRequest(request hostRequest) error {
+	if request.ProxyType != "" && request.ProxyType != "mixed" && request.ProxyType != "http" && request.ProxyType != "socks" {
+		return fmt.Errorf("unsupported system proxy type %q", request.ProxyType)
+	}
+	if len(request.ProxyServer) > 2048 || len(request.ProxyBypass) > 8192 {
+		return errors.New("system proxy request exceeds the supported field size")
+	}
+	return validateHostSystemServices(request.ProxyServices)
+}
+
+func validateHostSystemDNSRequest(request hostRequest) error {
+	if len(request.DNSServers) > 2048 {
+		return errors.New("system DNS request exceeds the supported field size")
+	}
+	return validateHostSystemServices(request.ProxyServices)
+}
+
+func validateHostSystemServices(services []string) error {
+	if len(services) > 64 {
+		return errors.New("system service request contains too many services")
+	}
+	for _, service := range services {
+		if len(service) > 256 || strings.ContainsRune(service, '\x00') {
+			return errors.New("system service name exceeds the supported field size")
+		}
+	}
+	return nil
 }
 
 func getWindowsSystemProxy() (string, error) {
