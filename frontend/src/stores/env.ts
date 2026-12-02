@@ -4,7 +4,7 @@ import { ref, watch } from 'vue'
 import { GetEnv, GetSystemProxy, SetSystemDNS, SetSystemProxy } from '@/bridge'
 import { OS } from '@/enums/app'
 import { useAppSettingsStore, useKernelApiStore } from '@/stores'
-import { formatProxyHost, ignoredError, updateTrayAndMenus } from '@/utils'
+import { formatProxyHost, message, updateTrayAndMenus } from '@/utils'
 
 export const useEnvStore = defineStore('env', () => {
   const appSettings = useAppSettingsStore()
@@ -28,6 +28,7 @@ export const useEnvStore = defineStore('env', () => {
 
   const systemProxy = ref(false)
   const systemDNSSet = ref(false)
+  let systemProxyStatusRequestId = 0
 
   const setupEnv = async () => {
     const _env = await GetEnv()
@@ -42,36 +43,45 @@ export const useEnvStore = defineStore('env', () => {
 
   const updateSystemProxyStatus = async () => {
     const kernelApiStore = useKernelApiStore()
-    const proxyServer = (await ignoredError(GetSystemProxy)) || ''
+    const requestId = ++systemProxyStatusRequestId
+    let proxyServer: string
+    try {
+      proxyServer = await GetSystemProxy()
+    } catch (error) {
+      if (requestId === systemProxyStatusRequestId) {
+        console.error(error)
+        message.error(error)
+      }
+      return systemProxy.value
+    }
+    let enabled = false
 
-    if (!proxyServer) {
-      systemProxy.value = false
-    } else {
+    if (proxyServer) {
       const kernelProxy = kernelApiStore.getProxyEndpoint()
-      if (!kernelProxy) {
-        systemProxy.value = false
-        return systemProxy.value
+      if (kernelProxy) {
+        const { host, port, proxyType } = kernelProxy
+        const server = `${formatProxyHost(host)}:${port}`
+        const proxyServerList = [
+          `http://${server}`,
+          `https://${server}`,
+          `socks5://${server}`,
+          `socks=${server}`,
+        ]
+        if (proxyType === 'mixed') {
+          proxyServerList.push(
+            `http://127.0.0.1:${port}`,
+            `https://127.0.0.1:${port}`,
+            `socks5://127.0.0.1:${port}`,
+            `socks=127.0.0.1:${port}`,
+          )
+        }
+        enabled = proxyServerList.includes(proxyServer)
       }
-
-      const { host, port, proxyType } = kernelProxy
-      const server = `${formatProxyHost(host)}:${port}`
-      const proxyServerList = [
-        `http://${server}`,
-        `https://${server}`,
-        `socks5://${server}`,
-        `socks=${server}`,
-      ]
-      if (proxyType === 'mixed') {
-        proxyServerList.push(
-          `http://127.0.0.1:${port}`,
-          `https://127.0.0.1:${port}`,
-          `socks5://127.0.0.1:${port}`,
-          `socks=127.0.0.1:${port}`,
-        )
-      }
-      systemProxy.value = proxyServerList.includes(proxyServer)
     }
 
+    if (requestId === systemProxyStatusRequestId) {
+      systemProxy.value = enabled
+    }
     return systemProxy.value
   }
 
@@ -82,6 +92,7 @@ export const useEnvStore = defineStore('env', () => {
     if (!proxyEndpoint) throw 'home.overview.needPort'
     const server = `${formatProxyHost(proxyEndpoint.host)}:${proxyEndpoint.port}`
     await SetSystemProxy(true, server, proxyEndpoint.proxyType, proxyBypassList, services)
+    systemProxyStatusRequestId += 1
     systemProxy.value = true
   }
 
@@ -89,6 +100,7 @@ export const useEnvStore = defineStore('env', () => {
     const proxyBypassList = appSettings.app.proxyBypassList
     const services = appSettings.app.systemProxyServices
     await SetSystemProxy(false, '', undefined, proxyBypassList, services)
+    systemProxyStatusRequestId += 1
     systemProxy.value = false
   }
 

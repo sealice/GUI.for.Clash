@@ -30,6 +30,11 @@ const handleStartKernel = async () => {
   }
 }
 
+const handleSelectProfile = (id: string) => {
+  if (kernelApiStore.starting || kernelApiStore.stopping || kernelApiStore.restarting) return
+  appSettingsStore.app.kernel.profile = id
+}
+
 const handleShowQuickStart = () => {
   modal({ title: 'subscribes.enterLink' }).setContent(QuickStart).open()
 }
@@ -98,7 +103,7 @@ watch(showController, (v) => {
             v-for="p in profilesStore.profiles.slice(0, profilesStore.profiles.length > 4 ? 3 : 4)"
             :key="p.id"
             :selected="appSettingsStore.app.kernel.profile === p.id"
-            @click="appSettingsStore.app.kernel.profile = p.id"
+            @click="handleSelectProfile(p.id)"
           >
             <div
               class="w-128 h-full flex items-center justify-center py-24 text-center cursor-pointer font-bold text-12"
@@ -119,7 +124,7 @@ watch(showController, (v) => {
                 <Button
                   v-for="p in profilesStore.profiles.slice(3)"
                   :key="p.id"
-                  @click="appSettingsStore.app.kernel.profile = p.id"
+                  @click="handleSelectProfile(p.id)"
                 >
                   <div class="min-w-32 w-full flex items-center justify-between">
                     {{ p.name }}

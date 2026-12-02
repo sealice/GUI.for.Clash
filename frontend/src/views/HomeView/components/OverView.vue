@@ -95,6 +95,10 @@ const onTunSwitchChange = async (enable: boolean) => {
   } catch (error: any) {
     console.error(error)
     message.error(error)
+    await kernelApiStore.refreshConfig().catch((refreshError) => {
+      console.error(refreshError)
+      message.error(refreshError)
+    })
   }
 }
 
@@ -104,7 +108,7 @@ const onSystemProxySwitchChange = async (enable: boolean) => {
   } catch (error: any) {
     console.error(error)
     message.error(error)
-    envStore.systemProxy = !envStore.systemProxy
+    await envStore.updateSystemProxyStatus()
   }
 }
 

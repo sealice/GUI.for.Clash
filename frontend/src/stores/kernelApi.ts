@@ -85,12 +85,32 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
   })
 
   const proxies = ref<Record<string, CoreApiProxy>>({})
+  let configRefreshId = 0
 
   const refreshConfig = async () => {
-    config.value = await getConfigs()
+    const refreshId = ++configRefreshId
+    const refreshedConfig = await getConfigs()
+    if (refreshId === configRefreshId) {
+      config.value = refreshedConfig
+    }
+    return refreshedConfig
+  }
+
+  const refreshConfigWithRetry = async (attempts = 3) => {
+    let lastError: unknown
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        return await refreshConfig()
+      } catch (error) {
+        lastError = error
+        if (attempt + 1 < attempts) await sleep(250)
+      }
+    }
+    throw lastError
   }
 
   const resetConfig = () => {
+    configRefreshId += 1
     config.value.port = 0
     config.value['socks-port'] = 0
     config.value['mixed-port'] = 0
@@ -143,7 +163,7 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     try {
       if (running.value) {
         initWebsocket()
-        await Promise.all([refreshConfig(), refreshProviderProxies()])
+        await refreshRunningCoreData()
         await envStore.updateSystemProxyStatus()
       } else if (appSettingsStore.app.autoStartKernel && !suppressAutoStart) {
         await startCore()
@@ -186,7 +206,7 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     }
     const start = Date.now()
     while (tunEnabled) {
-      const config = await getConfigs().catch(() => null)
+      const config = await refreshConfig().catch(() => null)
       if (config?.tun?.enable) break
       if (Date.now() - start >= 5_000) {
         message.warn('TUN mode startup timed out.')
@@ -199,7 +219,15 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
   }
 
   const refreshRunningCoreData = async () => {
-    await Promise.all([refreshConfig(), refreshProviderProxies()])
+    const [configResult, proxiesResult] = await Promise.allSettled([
+      refreshConfigWithRetry(),
+      refreshProviderProxies(),
+    ])
+    if (proxiesResult.status === 'rejected') {
+      console.error(proxiesResult.reason)
+      message.error(proxiesResult.reason)
+    }
+    if (configResult.status === 'rejected') throw configResult.reason
   }
 
   const onCoreStarted = async (pid: number, startedByThisInstance = true) => {

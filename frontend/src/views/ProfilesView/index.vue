@@ -56,13 +56,18 @@ const secondaryMenusList: App.Menu[] = [
   {
     label: 'profiles.start',
     handler: async (id: string) => {
-      appSettingsStore.app.kernel.profile = id
       try {
-        const e = await kernelApiStore.stopCore().catch((e) => e)
-        if (e && e !== 'The core is not running') {
-          throw e
+        if (kernelApiStore.starting || kernelApiStore.stopping || kernelApiStore.restarting) {
+          throw 'A core operation is already in progress'
         }
-        await kernelApiStore.startCore()
+        if (kernelApiStore.running) {
+          await kernelApiStore.restartCore(async () => {
+            appSettingsStore.app.kernel.profile = id
+          })
+        } else {
+          appSettingsStore.app.kernel.profile = id
+          await kernelApiStore.startCore()
+        }
       } catch (error: any) {
         message.error(error)
         console.error(error)
@@ -183,11 +188,17 @@ const handleDeleteProfile = async (p: App.Profile) => {
 
 const handleUseProfile = async (p: App.Profile) => {
   if (appSettingsStore.app.kernel.profile === p.id) return
-
-  appSettingsStore.app.kernel.profile = p.id
+  if (kernelApiStore.starting || kernelApiStore.stopping || kernelApiStore.restarting) {
+    message.warn('A core operation is already in progress')
+    return
+  }
 
   if (kernelApiStore.running) {
-    await kernelApiStore.restartCore()
+    await kernelApiStore.restartCore(async () => {
+      appSettingsStore.app.kernel.profile = p.id
+    })
+  } else {
+    appSettingsStore.app.kernel.profile = p.id
   }
 }
 

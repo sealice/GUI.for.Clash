@@ -342,8 +342,16 @@ const getTrayMenus = () => {
         checked: appSettings.app.kernel.profile === profile.id,
         event: async () => {
           if (appSettings.app.kernel.profile === profile.id) return
-          appSettings.app.kernel.profile = profile.id
-          if (kernelApiStore.running) await kernelApiStore.restartCore()
+          if (kernelApiStore.starting || kernelApiStore.stopping || kernelApiStore.restarting) {
+            throw 'A core operation is already in progress'
+          }
+          if (kernelApiStore.running) {
+            await kernelApiStore.restartCore(async () => {
+              appSettings.app.kernel.profile = profile.id
+            })
+          } else {
+            appSettings.app.kernel.profile = profile.id
+          }
         },
       })),
     },
