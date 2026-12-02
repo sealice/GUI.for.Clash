@@ -130,6 +130,12 @@ if (envStore.env.os === OS.Windows) {
       </Input>
     </div>
     <div class="px-8 py-12 flex items-center justify-between">
+      <div class="text-16 font-bold">
+        {{ $t('settings.minimiseOnStartup') }}
+      </div>
+      <Switch v-model="appSettings.app.minimiseOnStartup" />
+    </div>
+    <div class="px-8 py-12 flex items-center justify-between">
       <div class="text-16 font-bold">{{ $t('settings.exitOnClose') }}</div>
       <Switch v-model="appSettings.app.exitOnClose" />
     </div>

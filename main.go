@@ -46,7 +46,7 @@ func main() {
 		Frameless:        bridge.Env.OS != "darwin" && !bridge.Config.SystemTitleBar,
 		Width:            bridge.Config.Width,
 		Height:           bridge.Config.Height,
-		StartHidden:      bridge.Env.WindowStartState == options.Minimised,
+		StartHidden:      bridge.Env.StartHidden,
 		WindowStartState: bridge.Env.WindowStartState,
 		BackgroundColour: &options.RGBA{R: 255, G: 255, B: 255, A: 1},
 		Windows: &windows.Options{

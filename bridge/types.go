@@ -30,6 +30,7 @@ type EnvResult struct {
 	Args             []string                 `json:"args"`
 	LaunchArgs       []string                 `json:"launchArgs"`
 	WindowStartState options.WindowStartState `json:"-"`
+	StartHidden      bool                     `json:"-"`
 }
 
 type RequestOptions struct {
@@ -98,6 +99,7 @@ type AppConfig struct {
 	MultipleInstance  bool `yaml:"multipleInstance"`
 	RollingRelease    bool `yaml:"rollingRelease" default:"true"`
 	SystemTitleBar    bool `yaml:"systemTitleBar"`
+	MinimiseOnStartup bool `yaml:"minimiseOnStartup"`
 }
 
 type TrayContent struct {

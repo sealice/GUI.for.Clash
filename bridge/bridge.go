@@ -75,6 +75,7 @@ func CreateApp(fs embed.FS) *App {
 	extractEmbeddedFiles(fs)
 
 	loadConfig()
+	Env.StartHidden = shouldStartHidden(Env.LaunchArgs, Env.WindowStartState, Config.MinimiseOnStartup)
 
 	return app
 }
@@ -218,6 +219,16 @@ func parseArgs(args []string) (dataDir string, portable bool, restartFrom int) {
 	})
 
 	return dataDir, portable, restartFrom
+}
+
+func shouldStartHidden(args []string, windowStartState options.WindowStartState, minimiseOnStartup bool) bool {
+	if windowStartState == options.Minimised {
+		return true
+	}
+	if !minimiseOnStartup {
+		return false
+	}
+	return true
 }
 
 func defaultDataDir() (string, error) {
