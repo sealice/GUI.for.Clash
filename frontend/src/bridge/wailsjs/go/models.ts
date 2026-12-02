@@ -182,6 +182,7 @@ export namespace bridge {
 	    icon?: string;
 	    title?: string;
 	    tooltip?: string;
+	    useSystemTheme?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new TrayContent(source);
@@ -192,6 +193,7 @@ export namespace bridge {
 	        this.icon = source["icon"];
 	        this.title = source["title"];
 	        this.tooltip = source["tooltip"];
+	        this.useSystemTheme = source["useSystemTheme"];
 	    }
 	}
 

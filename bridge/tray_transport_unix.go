@@ -83,8 +83,8 @@ func dialTrayHost(ctx context.Context, dataDir, instanceID string) (net.Conn, er
 	return dialer.DialContext(ctx, "unix", socketPath)
 }
 
-func taskbarThemedTrayIconPath(path string) (string, error) {
+func taskbarThemedTrayIconPath(path string, useSystemTheme bool) (string, error) {
 	return path, nil
 }
 
-func watchTaskbarTheme(stop <-chan struct{}, onChange func()) {}
+func watchTaskbarTheme(stop <-chan struct{}, shouldWatch func() bool, onChange func()) {}

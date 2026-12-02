@@ -103,9 +103,10 @@ type AppConfig struct {
 }
 
 type TrayContent struct {
-	Icon    string `json:"icon,omitempty"`
-	Title   string `json:"title,omitempty"`
-	Tooltip string `json:"tooltip,omitempty"`
+	Icon    	   string `json:"icon,omitempty"`
+	Title   	   string `json:"title,omitempty"`
+	Tooltip 	   string `json:"tooltip,omitempty"`
+	UseSystemTheme bool   `json:"useSystemTheme,omitempty"`
 }
 
 type WriteTracker struct {

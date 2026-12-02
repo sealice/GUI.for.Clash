@@ -7,7 +7,7 @@ import {
   UpdateTrayAndMenus,
 } from '@/bridge'
 import { BuiltInOutbound, ModeOptions } from '@/constant/kernel'
-import { OS } from '@/enums/app'
+import { OS, Theme } from '@/enums/app'
 import { ProxyGroupType } from '@/enums/kernel'
 import i18n from '@/lang'
 import {
@@ -337,7 +337,12 @@ export const updateTrayAndMenus = debounce(async () => {
     }),
     t('tray.status.currentProfile', { name: profilesStore.currentProfile?.name || '-' }),
   ].join('\n')
-  const tray = { icon: trayIcons, title, tooltip }
+  const tray = {
+    icon: trayIcons,
+    useSystemTheme: useAppSettingsStore().app.theme === Theme.Auto,
+    title,
+    tooltip,
+  }
 
   const [finalTray, finalMenus] = await pluginsStore.onTrayUpdateTrigger(tray, trayMenus)
 
