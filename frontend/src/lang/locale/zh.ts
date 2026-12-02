@@ -660,12 +660,12 @@ export default {
     network: '网络请求',
     exitOnClose: '关闭窗口时退出程序',
     guiExitDelay: {
-      name: '关闭窗口后退出 GUI',
+      name: '关闭窗口后退出界面',
+      never: '从不',
       immediate: '立即',
       oneMinute: '1分钟',
       tenMinutes: '10分钟',
       thirtyMinutes: '30分钟',
-      never: '不退出',
     },
     closeKernelOnExit: '程序退出时关闭核心',
     autoRecoverKernel: {

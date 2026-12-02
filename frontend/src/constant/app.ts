@@ -132,11 +132,11 @@ export const WindowStateOptions = [
 ]
 
 export const GUIExitDelayOptions = [
+  { label: 'settings.guiExitDelay.never', value: GUIExitDelay.Never },
   { label: 'settings.guiExitDelay.immediate', value: GUIExitDelay.Immediate },
   { label: 'settings.guiExitDelay.oneMinute', value: GUIExitDelay.OneMinute },
   { label: 'settings.guiExitDelay.tenMinutes', value: GUIExitDelay.TenMinutes },
   { label: 'settings.guiExitDelay.thirtyMinutes', value: GUIExitDelay.ThirtyMinutes },
-  { label: 'settings.guiExitDelay.never', value: GUIExitDelay.Never },
 ]
 
 export const WebviewGpuPolicyOptions = [

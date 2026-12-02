@@ -663,11 +663,11 @@ export default {
     exitOnClose: 'Exit on window close',
     guiExitDelay: {
       name: 'Exit GUI after closing window',
-      immediate: 'Immediately',
-      oneMinute: '1 minute',
-      tenMinutes: '10 minutes',
-      thirtyMinutes: '30 minutes',
       never: 'Never',
+      immediate: 'Immediately',
+      oneMinute: '1 min',
+      tenMinutes: '10 min',
+      thirtyMinutes: '30 min',
     },
     closeKernelOnExit: 'Stop core on exit',
     autoRecoverKernel: {
