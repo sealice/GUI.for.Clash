@@ -290,6 +290,30 @@ const getTrayMenus = () => {
       ],
     },
     {
+      type: 'item',
+      text: 'tray.switchProfile',
+      hidden: profilesStore.profiles.length === 0,
+      children: profilesStore.profiles.map((profile) => ({
+        type: 'item',
+        text: profile.name,
+        checkable: true,
+        checked: appSettings.app.kernel.profile === profile.id,
+        event: async () => {
+          if (appSettings.app.kernel.profile === profile.id) return
+          if (kernelApiStore.starting || kernelApiStore.stopping || kernelApiStore.restarting) {
+            throw 'A core operation is already in progress'
+          }
+          if (kernelApiStore.running) {
+            await kernelApiStore.restartCore(async () => {
+              appSettings.app.kernel.profile = profile.id
+            })
+          } else {
+            appSettings.app.kernel.profile = profile.id
+          }
+        },
+      })),
+    },
+    {
       type: 'separator',
       hidden: !kernelApiStore.running,
     },
@@ -330,30 +354,6 @@ const getTrayMenus = () => {
           event: () => kernelApiStore.updateConfig({ tun: { enable: false } }),
         },
       ],
-    },
-    {
-      type: 'item',
-      text: 'tray.switchProfile',
-      hidden: profilesStore.profiles.length === 0,
-      children: profilesStore.profiles.map((profile) => ({
-        type: 'item',
-        text: profile.name,
-        checkable: true,
-        checked: appSettings.app.kernel.profile === profile.id,
-        event: async () => {
-          if (appSettings.app.kernel.profile === profile.id) return
-          if (kernelApiStore.starting || kernelApiStore.stopping || kernelApiStore.restarting) {
-            throw 'A core operation is already in progress'
-          }
-          if (kernelApiStore.running) {
-            await kernelApiStore.restartCore(async () => {
-              appSettings.app.kernel.profile = profile.id
-            })
-          } else {
-            appSettings.app.kernel.profile = profile.id
-          }
-        },
-      })),
     },
     {
       type: 'item',
