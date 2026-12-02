@@ -1,12 +1,41 @@
 package bridge
 
 import (
+	"fmt"
 	"log"
 	"os"
+	goruntime "runtime"
+	"strings"
+	"crypto/sha256"
+	"encoding/hex"
+	"path/filepath"
 
 	"github.com/energye/systray"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
+
+func trayIconPathForTheme(path string, dark bool) string {
+	if !strings.HasSuffix(path, "_light.ico") && !strings.HasSuffix(path, "_dark.ico") {
+		return path
+	}
+	if dark {
+		return strings.TrimSuffix(path, "_light.ico") + "_dark.ico"
+	}
+	return strings.TrimSuffix(path, "_dark.ico") + "_light.ico"
+}
+
+func hostEndpointName(dataDir, instanceID string) string {
+	sum := sha256.Sum256([]byte(filepath.Clean(dataDir) + "\x00" + instanceID))
+	return hex.EncodeToString(sum[:16])
+}
+
+var (
+	trayHostManaged bool
+)
+
+func SetTrayHostManaged(managed bool) {
+	trayHostManaged = managed
+}
 
 func CreateTray(a *App, icon []byte) (trayStart, trayEnd func()) {
 	return systray.RunWithExternalLoop(func() {
@@ -34,6 +63,25 @@ func CreateTray(a *App, icon []byte) (trayStart, trayEnd func()) {
 	}, nil)
 }
 
+func RunHostTray(icon []byte, show, restart, exit func()) {
+	goruntime.LockOSThread()
+	defer goruntime.UnlockOSThread()
+
+	systray.Run(func() {
+		systray.SetIcon(icon)
+		systray.SetTooltip("GUI.for.Cores")
+
+		systray.SetOnRClick(func(menu systray.IMenu) { menu.ShowMenu() })
+		systray.SetOnClick(func(menu systray.IMenu) {
+			if Env.OS == "darwin" {
+				menu.ShowMenu()
+			} else {
+				show()
+			}
+		})
+	}, nil)
+}
+
 func (a *App) UpdateTray(tray TrayContent) {
 	log.Printf("UpdateTray")
 	updateTray(a, tray)
@@ -48,6 +96,76 @@ func (a *App) UpdateTrayAndMenus(tray TrayContent, menus []MenuItem) {
 	log.Printf("UpdateTrayAndMenus")
 	updateTrayMenus(a, menus)
 	updateTray(a, tray)
+}
+
+func UpdateHostTray(
+	icon []byte,
+	tray TrayContent,
+	menus []MenuItem,
+	dispatch func(string),
+	show, restart, exit func(),
+) error {
+	systray.ResetMenu()
+	for _, menu := range menus {
+		createHostMenuItem(menu, nil, dispatch)
+	}
+
+	if tray.Icon != "" {
+		iconPath, err := taskbarThemedTrayIconPath(tray.Icon)
+		if err != nil {
+			log.Printf("Failed to detect Windows taskbar theme: %v", err)
+			iconPath = tray.Icon
+		}
+		data, err := os.ReadFile(resolvePath(iconPath))
+		if err != nil {
+			return fmt.Errorf("read tray icon %q: %w", iconPath, err)
+		}
+		systray.SetIcon(data)
+	} else {
+		systray.SetIcon(icon)
+	}
+	if tray.Title != "" {
+		systray.SetTitle(tray.Title)
+	}
+	if tray.Tooltip != "" {
+		systray.SetTooltip(tray.Tooltip)
+	}
+	return nil
+}
+
+func createHostMenuItem(menu MenuItem, parent *systray.MenuItem, dispatch func(string)) {
+	if menu.Hidden {
+		return
+	}
+	if menu.Type == "separator" {
+		systray.AddSeparator()
+		return
+	}
+
+	checkable := Env.OS == "linux" && (menu.Checkable || menu.Checked)
+	var item *systray.MenuItem
+	if parent == nil {
+		if checkable {
+			item = systray.AddMenuItemCheckbox(menu.Text, menu.Tooltip, menu.Checked)
+		} else {
+			item = systray.AddMenuItem(menu.Text, menu.Tooltip)
+		}
+	} else if checkable {
+		item = parent.AddSubMenuItemCheckbox(menu.Text, menu.Tooltip, menu.Checked)
+	} else {
+		item = parent.AddSubMenuItem(menu.Text, menu.Tooltip)
+	}
+
+	if menu.Event != "" {
+		event := menu.Event
+		item.Click(func() { dispatch(event) })
+	}
+	if menu.Checked && !checkable {
+		item.Check()
+	}
+	for _, child := range menu.Children {
+		createHostMenuItem(child, item, dispatch)
+	}
 }
 
 func createMenuItem(menu MenuItem, a *App, parent *systray.MenuItem) {
@@ -88,8 +206,15 @@ func createMenuItem(menu MenuItem, a *App, parent *systray.MenuItem) {
 
 func updateTray(a *App, tray TrayContent) {
 	if tray.Icon != "" {
-		ico, err := os.ReadFile(resolvePath(tray.Icon))
-		if err == nil {
+		iconPath, err := taskbarThemedTrayIconPath(tray.Icon)
+		if err != nil {
+			log.Printf("Failed to detect Windows taskbar theme: %v", err)
+			iconPath = tray.Icon
+		}
+		ico, err := os.ReadFile(resolvePath(iconPath))
+		if err != nil {
+			log.Printf("Failed to read tray icon %q: %v", iconPath, err)
+		} else {
 			systray.SetIcon(ico)
 		}
 	}
