@@ -241,16 +241,6 @@ const getTrayMenus = () => {
   const trayMenus: App.MenuItem[] = [
     {
       type: 'item',
-      text: 'tray.showMainWindow',
-      hidden: envStore.env.os === OS.Windows || envStore.env.trayHostManaged,
-      event: ShowMainWindow,
-    },
-    {
-      type: 'separator',
-      hidden: envStore.env.os === OS.Windows || envStore.env.trayHostManaged,
-    },
-    {
-      type: 'item',
       text: 'kernel.mode',
       hidden: !kernelApiStore.running,
       children: ModeOptions.map((mode) => ({
@@ -366,6 +356,12 @@ const getTrayMenus = () => {
     },
     {
       type: 'separator',
+    },
+    {
+      type: 'item',
+      text: 'tray.showMainWindow',
+      hidden: envStore.env.trayHostManaged,
+      event: ShowMainWindow,
     },
     {
       type: 'item',
