@@ -181,16 +181,6 @@ const getTrayMenus = () => {
   const trayMenus: App.MenuItem[] = [
     {
       type: 'item',
-      text: 'tray.showMainWindow',
-      hidden: envStore.env.os === OS.Windows,
-      event: ShowMainWindow,
-    },
-    {
-      type: 'separator',
-      hidden: envStore.env.os === OS.Windows,
-    },
-    {
-      type: 'item',
       text: 'kernel.mode',
       hidden: !kernelApiStore.running,
       children: ModeOptions.map((mode) => ({
@@ -297,6 +287,12 @@ const getTrayMenus = () => {
     },
     {
       type: 'separator',
+    },
+    {
+      type: 'item',
+      text: 'tray.showMainWindow',
+      tooltip: 'tray.showMainWindow',
+      event: ShowMainWindow,
     },
     {
       type: 'item',
