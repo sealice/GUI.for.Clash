@@ -12,13 +12,19 @@ import (
 )
 
 func trayIconPathForTheme(path string, dark bool) string {
-	if !strings.HasSuffix(path, "_light.ico") && !strings.HasSuffix(path, "_dark.ico") {
-		return path
+	if strings.HasSuffix(path, "_dark.ico") {
+		if dark {
+			return path
+		}
+		return strings.TrimSuffix(path, "_dark.ico") + "_light.ico"
 	}
-	if dark {
+	if strings.HasSuffix(path, "_light.ico") {
+		if !dark {
+			return path
+		}
 		return strings.TrimSuffix(path, "_light.ico") + "_dark.ico"
 	}
-	return strings.TrimSuffix(path, "_dark.ico") + "_light.ico"
+	return path
 }
 
 var (
@@ -119,7 +125,7 @@ func UpdateHostTray(
 	addHostTrayActions(tray, show, restart, exit)
 
 	if tray.Icon != "" {
-		iconPath, err := taskbarThemedTrayIconPath(tray.Icon)
+		iconPath, err := taskbarThemedTrayIconPath(tray.Icon, tray.UseSystemTheme)
 		if err != nil {
 			log.Printf("Failed to detect Windows taskbar theme: %v", err)
 			iconPath = tray.Icon
@@ -227,7 +233,7 @@ func createMenuItem(menu MenuItem, a *App, parent *systray.MenuItem) {
 
 func updateTray(a *App, tray TrayContent) {
 	if tray.Icon != "" {
-		iconPath, err := taskbarThemedTrayIconPath(tray.Icon)
+		iconPath, err := taskbarThemedTrayIconPath(tray.Icon, tray.UseSystemTheme)
 		if err != nil {
 			log.Printf("Failed to detect Windows taskbar theme: %v", err)
 			iconPath = tray.Icon

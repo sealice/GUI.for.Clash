@@ -106,12 +106,13 @@ type AppConfig struct {
 }
 
 type TrayContent struct {
-	Icon         string `json:"icon,omitempty"`
-	Title        string `json:"title,omitempty"`
-	Tooltip      string `json:"tooltip,omitempty"`
-	ShowLabel    string `json:"showLabel,omitempty"`
-	RestartLabel string `json:"restartLabel,omitempty"`
-	ExitLabel    string `json:"exitLabel,omitempty"`
+	Icon           string `json:"icon,omitempty"`
+	UseSystemTheme bool   `json:"useSystemTheme,omitempty"`
+	Title          string `json:"title,omitempty"`
+	Tooltip        string `json:"tooltip,omitempty"`
+	ShowLabel      string `json:"showLabel,omitempty"`
+	RestartLabel   string `json:"restartLabel,omitempty"`
+	ExitLabel      string `json:"exitLabel,omitempty"`
 }
 
 type WriteTracker struct {

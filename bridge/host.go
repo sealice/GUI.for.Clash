@@ -389,10 +389,16 @@ func (s *trayHostState) updateTrayContent(tray *TrayContent, menus []MenuItem, u
 func (s *trayHostState) refreshTray() error {
 	s.trayMu.Lock()
 	defer s.trayMu.Unlock()
-	if s.currentTray.Icon == "" || s.updateTray == nil {
+	if s.currentTray.Icon == "" || !s.currentTray.UseSystemTheme || s.updateTray == nil {
 		return nil
 	}
 	return s.updateTray(s.currentTray, slices.Clone(s.currentMenus))
+}
+
+func (s *trayHostState) followsSystemTrayTheme() bool {
+	s.trayMu.Lock()
+	defer s.trayMu.Unlock()
+	return s.currentTray.UseSystemTheme
 }
 
 func validateTrayMenu(menus []MenuItem, depth int) error {
@@ -667,7 +673,7 @@ func RunTrayHost(args []string, icon []byte) (runErr error) {
 		)
 	}
 	state.trayMu.Unlock()
-	go watchTaskbarTheme(quitHost, func() {
+	go watchTaskbarTheme(quitHost, state.followsSystemTrayTheme, func() {
 		if err := state.refreshTray(); err != nil {
 			log.Printf("Failed to refresh tray icon after taskbar theme change: %v", err)
 		}

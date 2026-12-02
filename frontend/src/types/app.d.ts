@@ -30,6 +30,7 @@ declare namespace App {
 
   interface TrayContent {
     icon?: string
+    useSystemTheme?: boolean
     title?: string
     tooltip?: string
     showLabel?: string

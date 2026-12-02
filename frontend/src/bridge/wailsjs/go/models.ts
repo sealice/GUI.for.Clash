@@ -180,6 +180,7 @@ export namespace bridge {
 	}
 	export class TrayContent {
 	    icon?: string;
+	    useSystemTheme?: boolean;
 	    title?: string;
 	    tooltip?: string;
 	    showLabel?: string;
@@ -193,6 +194,7 @@ export namespace bridge {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.icon = source["icon"];
+	        this.useSystemTheme = source["useSystemTheme"];
 	        this.title = source["title"];
 	        this.tooltip = source["tooltip"];
 	        this.showLabel = source["showLabel"];

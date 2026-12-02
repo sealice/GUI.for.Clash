@@ -17,7 +17,10 @@ import (
 
 const windowsPersonalizeRegistryKey = `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
 
-func taskbarThemedTrayIconPath(path string) (string, error) {
+func taskbarThemedTrayIconPath(path string, useSystemTheme bool) (string, error) {
+	if !useSystemTheme {
+		return path, nil
+	}
 	dark, err := windowsTaskbarUsesDarkTheme()
 	if err != nil {
 		return "", err
@@ -25,14 +28,10 @@ func taskbarThemedTrayIconPath(path string) (string, error) {
 	return trayIconPathForTheme(path, dark), nil
 }
 
-func watchTaskbarTheme(stop <-chan struct{}, onChange func()) {
-	lastDark, err := windowsTaskbarUsesDarkTheme()
-	known := err == nil
+func watchTaskbarTheme(stop <-chan struct{}, shouldWatch func() bool, onChange func()) {
+	var lastDark bool
+	known := false
 	lastError := ""
-	if err != nil {
-		lastError = err.Error()
-		log.Printf("Failed to read Windows taskbar theme: %v", err)
-	}
 
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
@@ -41,6 +40,11 @@ func watchTaskbarTheme(stop <-chan struct{}, onChange func()) {
 		case <-stop:
 			return
 		case <-ticker.C:
+			if !shouldWatch() {
+				known = false
+				lastError = ""
+				continue
+			}
 			dark, err := windowsTaskbarUsesDarkTheme()
 			if err != nil {
 				if err.Error() != lastError {

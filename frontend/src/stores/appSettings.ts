@@ -348,6 +348,7 @@ export const useAppSettingsStore = defineStore('app-settings', () => {
   watch(
     [
       themeMode,
+      () => app.value.theme,
       appStore.locales,
       () => app.value.color,
       () => app.value.lang,
