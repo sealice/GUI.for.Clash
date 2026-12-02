@@ -137,7 +137,7 @@ watch(showController, (v) => {
             </div>
           </Card>
         </div>
-        <Button :loading="kernelApiStore.starting" type="primary" @click="handleStartKernel">
+        <Button type="primary" size="large" icon="sparkle" :loading="kernelApiStore.starting" @click="handleStartKernel">
           {{ t('home.overview.start') }}
         </Button>
         <Button type="link" size="small" class="mt-4" @click="handleShowKernelLogs">
