@@ -13,6 +13,10 @@ window.Plugins = {
   ...Bridge,
   ...Utils,
   ...Stores,
+  RestartApp: () => {
+    const envStore = Stores.useEnvStore()
+    return Bridge.RestartApp(envStore.env.isPrivileged)
+  },
   YAML: {
     parse,
     stringify,
