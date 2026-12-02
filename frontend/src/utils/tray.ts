@@ -6,7 +6,6 @@ import {
   ShowMainWindow,
   UpdateTrayAndMenus,
 } from '@/bridge'
-import { ColorOptions, ThemeOptions } from '@/constant/app'
 import { BuiltInOutbound, ModeOptions } from '@/constant/kernel'
 import { OS } from '@/enums/app'
 import { ProxyGroupType } from '@/enums/kernel'
@@ -17,7 +16,10 @@ import {
   useEnvStore,
   usePluginsStore,
   useAppStore,
+  useProfilesStore,
 } from '@/stores'
+import { eventBus } from './eventBus'
+import { message } from './interaction'
 import {
   debounce,
   exitApp,
@@ -76,11 +78,11 @@ const generateUniqueEventsForMenu = (menus: App.MenuItem[]) => {
 }
 
 const getTrayMenus = () => {
-  const appStore = useAppStore()
   const envStore = useEnvStore()
   const appSettings = useAppSettingsStore()
   const kernelApiStore = useKernelApiStore()
   const pluginsStore = usePluginsStore()
+  const profilesStore = useProfilesStore()
 
   let pluginMenus: App.MenuItem[] = []
   let pluginMenusHidden = !appSettings.app.addPluginToMenu
@@ -273,42 +275,19 @@ const getTrayMenus = () => {
     },
     {
       type: 'item',
-      text: 'settings.general',
-      children: [
-        {
-          type: 'item',
-          text: 'settings.theme.name',
-          children: ThemeOptions.map((theme) => ({
-            type: 'item',
-            text: theme.label,
-            checkable: true,
-            checked: appSettings.app.theme === theme.value,
-            event: () => (appSettings.app.theme = theme.value),
-          })),
+      text: 'tray.switchProfile',
+      hidden: profilesStore.profiles.length === 0,
+      children: profilesStore.profiles.map((profile) => ({
+        type: 'item',
+        text: profile.name,
+        checkable: true,
+        checked: appSettings.app.kernel.profile === profile.id,
+        event: async () => {
+          if (appSettings.app.kernel.profile === profile.id) return
+          appSettings.app.kernel.profile = profile.id
+          if (kernelApiStore.running) await kernelApiStore.restartCore()
         },
-        {
-          type: 'item',
-          text: 'settings.color.name',
-          children: ColorOptions.map((color) => ({
-            type: 'item',
-            text: color.label,
-            checkable: true,
-            checked: appSettings.app.color === color.value,
-            event: () => (appSettings.app.color = color.value),
-          })),
-        },
-        {
-          type: 'item',
-          text: 'settings.lang.name',
-          children: appStore.locales.map((v) => ({
-            type: 'item',
-            text: v.label,
-            checkable: true,
-            checked: appSettings.app.lang === v.value,
-            event: () => (appSettings.app.lang = v.value),
-          })),
-        },
-      ],
+      })),
     },
     {
       type: 'item',
@@ -350,3 +329,5 @@ export const updateTrayAndMenus = debounce(async () => {
 
   await UpdateTrayAndMenus(finalTray, generateUniqueEventsForMenu(finalMenus) as any)
 }, 500)
+
+eventBus.on('profilesChange', updateTrayAndMenus)
