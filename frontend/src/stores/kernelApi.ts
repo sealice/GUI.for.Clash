@@ -142,6 +142,20 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     proxies.value = b
   }
 
+  const refreshProviderProxiesWithRetry = async (attempts = 3) => {
+    let lastError: unknown
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        await refreshProviderProxies()
+        return
+      } catch (error) {
+        lastError = error
+        if (attempt + 1 < attempts) await sleep(250)
+      }
+    }
+    throw lastError
+  }
+
   /* Bridge API */
   const corePid = ref(-1)
   const running = ref(false)
@@ -221,7 +235,7 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
   const refreshRunningCoreData = async () => {
     const [configResult, proxiesResult] = await Promise.allSettled([
       refreshConfigWithRetry(),
-      refreshProviderProxies(),
+      refreshProviderProxiesWithRetry(),
     ])
     if (proxiesResult.status === 'rejected') {
       console.error(proxiesResult.reason)

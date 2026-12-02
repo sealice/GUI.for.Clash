@@ -31,6 +31,7 @@ import {
 
 let menuItemHandlerMap: Recordable<() => unknown> = {}
 const pendingMenuActionEvents = new Set<string>()
+const trayCoreStateSynchronized = Symbol('trayCoreStateSynchronized')
 let queuedMenuActions = 0
 let menuActionQueue: Promise<unknown> = Promise.resolve()
 
@@ -50,15 +51,16 @@ const executeMenuAction = (event: string) => {
     return
   }
   queuedMenuActions += 1
+  let coreStateSynchronized = false
   menuActionQueue = menuActionQueue
     .then(async () => {
       await synchronizeTrayActionState()
-      await handler()
+      coreStateSynchronized = (await handler()) === trayCoreStateSynchronized
     })
     .catch(message.error)
     .finally(async () => {
       queuedMenuActions -= 1
-      if (useEnvStore().env.trayHostManaged) {
+      if (useEnvStore().env.trayHostManaged && !coreStateSynchronized) {
         await synchronizeTrayActionState().catch(message.error)
       }
       if (
@@ -310,6 +312,7 @@ const getTrayMenus = () => {
           } else {
             appSettings.app.kernel.profile = profile.id
           }
+          return trayCoreStateSynchronized
         },
       })),
     },
