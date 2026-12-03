@@ -799,7 +799,7 @@ export default {
     proxyGroup: '代理组',
     setSystemProxy: '设置系统代理',
     clearSystemProxy: '清除系统代理',
-    tun: 'Tun模式',
+    tun: 'TUN模式',
     enableTunMode: '启用TUN模式',
     disableTunMode: '禁用TUN模式',
     kernel: '核心管理',
