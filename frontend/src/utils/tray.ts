@@ -60,8 +60,12 @@ const executeMenuAction = (event: string) => {
     .catch(message.error)
     .finally(async () => {
       queuedMenuActions -= 1
-      if (useEnvStore().env.trayHostManaged && !coreStateSynchronized) {
-        await synchronizeTrayActionState().catch(message.error)
+      if (useEnvStore().env.trayHostManaged) {
+        if (coreStateSynchronized) {
+          await synchronizeTrayAndMenus().catch(message.error)
+        } else {
+          await synchronizeTrayActionState().catch(message.error)
+        }
       }
       if (
         queuedMenuActions === 0 &&

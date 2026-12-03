@@ -87,6 +87,20 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
   const proxies = ref<Record<string, CoreApiProxy>>({})
   let configRefreshId = 0
 
+  const retryCoreApiRequest = async <T>(request: () => Promise<T>, attempts = 8) => {
+    let lastError: unknown
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        return await request()
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error
+        lastError = error
+        if (attempt + 1 < attempts) await sleep(Math.min(250 * 2 ** attempt, 1000))
+      }
+    }
+    throw lastError
+  }
+
   const refreshConfig = async () => {
     const refreshId = ++configRefreshId
     const refreshedConfig = await getConfigs()
@@ -96,18 +110,7 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     return refreshedConfig
   }
 
-  const refreshConfigWithRetry = async (attempts = 3) => {
-    let lastError: unknown
-    for (let attempt = 0; attempt < attempts; attempt++) {
-      try {
-        return await refreshConfig()
-      } catch (error) {
-        lastError = error
-        if (attempt + 1 < attempts) await sleep(250)
-      }
-    }
-    throw lastError
-  }
+  const refreshConfigWithRetry = () => retryCoreApiRequest(refreshConfig)
 
   const resetConfig = () => {
     configRefreshId += 1
@@ -142,19 +145,7 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     proxies.value = b
   }
 
-  const refreshProviderProxiesWithRetry = async (attempts = 3) => {
-    let lastError: unknown
-    for (let attempt = 0; attempt < attempts; attempt++) {
-      try {
-        await refreshProviderProxies()
-        return
-      } catch (error) {
-        lastError = error
-        if (attempt + 1 < attempts) await sleep(250)
-      }
-    }
-    throw lastError
-  }
+  const refreshProviderProxiesWithRetry = () => retryCoreApiRequest(refreshProviderProxies)
 
   /* Bridge API */
   const corePid = ref(-1)
