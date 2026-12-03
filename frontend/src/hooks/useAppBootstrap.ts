@@ -60,7 +60,8 @@ export const useAppBootstrap = () => {
     const startTime = performance.now()
     percent.value = 20
 
-    if (await IsStartup()) {
+    const isStartup = await IsStartup()
+    if (isStartup) {
       await pluginsStore.onStartupTrigger().catch(showError)
     }
 
@@ -78,7 +79,7 @@ export const useAppBootstrap = () => {
     if (hostAction) {
       await handleLaunchApp([hostAction]).catch(showError)
     }
-    if (appSettings.app.minimiseOnStartup && !isTrayActionStartup) {
+    if (isStartup && appSettings.app.minimiseOnStartup && !isTrayActionStartup) {
       await closeGUIWindow().catch(showError)
     }
   }
