@@ -1,14 +1,14 @@
 package bridge
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	goruntime "runtime"
 	"strings"
-	"crypto/sha256"
-	"encoding/hex"
-	"path/filepath"
 
 	"github.com/energye/systray"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -69,7 +69,7 @@ func CreateTray(a *App, icon []byte) (trayStart, trayEnd func()) {
 	}, nil)
 }
 
-func RunHostTray(icon []byte, show, restart, exit func()) {
+func RunHostTray(icon []byte, show, restart, exit func(), ready chan<- struct{}, onReady func()) {
 	goruntime.LockOSThread()
 	defer goruntime.UnlockOSThread()
 
@@ -85,30 +85,51 @@ func RunHostTray(icon []byte, show, restart, exit func()) {
 				show()
 			}
 		})
+
+		addHostMenuItem := func(title, tooltip string, action func()) {
+			item := systray.AddMenuItem(title, tooltip)
+			item.Click(action)
+		}
+		addHostMenuItem("Show", "Show", show)
+		addHostMenuItem("Restart", "Restart", restart)
+		addHostMenuItem("Exit", "Exit", exit)
+		close(ready)
+		onReady()
 	}, nil)
 }
 
 func (a *App) UpdateTray(tray TrayContent) {
 	log.Printf("UpdateTray")
-	updateTray(a, tray)
+	if err := SendHostCommand(HostCommand{Type: "tray", Tray: tray}); err != nil {
+		log.Printf("Failed to update background tray: %v", err)
+	}
+	if tray.Title != "" {
+		runtime.WindowSetTitle(a.Ctx, tray.Title)
+	}
 }
 
 func (a *App) UpdateTrayMenus(menus []MenuItem) {
 	log.Printf("UpdateTrayMenus")
-	updateTrayMenus(a, menus)
+	if err := SendHostCommand(HostCommand{Type: "menus", Menus: menus}); err != nil {
+		log.Printf("Failed to update background tray menus: %v", err)
+	}
 }
 
 func (a *App) UpdateTrayAndMenus(tray TrayContent, menus []MenuItem) {
 	log.Printf("UpdateTrayAndMenus")
-	updateTrayMenus(a, menus)
-	updateTray(a, tray)
+	if err := SendHostCommand(HostCommand{Type: "tray-update", Tray: tray, Menus: menus}); err != nil {
+		log.Printf("Failed to update background tray and menus: %v", err)
+	}
+	if tray.Title != "" {
+		runtime.WindowSetTitle(a.Ctx, tray.Title)
+	}
 }
 
 func UpdateHostTray(
 	icon []byte,
 	tray TrayContent,
 	menus []MenuItem,
-	dispatch func(string),
+	dispatch func(string, bool),
 	show, restart, exit func(),
 ) error {
 	systray.ResetMenu()
@@ -139,7 +160,7 @@ func UpdateHostTray(
 	return nil
 }
 
-func createHostMenuItem(menu MenuItem, parent *systray.MenuItem, dispatch func(string)) {
+func createHostMenuItem(menu MenuItem, parent *systray.MenuItem, dispatch func(string, bool)) {
 	if menu.Hidden {
 		return
 	}
@@ -164,7 +185,8 @@ func createHostMenuItem(menu MenuItem, parent *systray.MenuItem, dispatch func(s
 
 	if menu.Event != "" {
 		event := menu.Event
-		item.Click(func() { dispatch(event) })
+		showWindow := menu.ShowWindow
+		item.Click(func() { dispatch(event, showWindow) })
 	}
 	if menu.Checked && !checkable {
 		item.Check()

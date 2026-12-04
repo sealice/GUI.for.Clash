@@ -1,6 +1,6 @@
 import { onUnmounted } from 'vue'
 
-import { EventsOn, WindowHide } from '@/bridge'
+import { CloseMainWindow, EventsOn } from '@/bridge'
 import * as Stores from '@/stores'
 import { exitApp, message, modal, sampleID } from '@/utils'
 
@@ -46,13 +46,8 @@ export const useAppLifecycle = () => {
 
   const offLaunchApp = EventsOn('onLaunchApp', handleLaunchApp)
 
-  const offBeforeExitApp = EventsOn('onBeforeExitApp', async () => {
-    if (appSettings.app.exitOnClose) {
-      exitApp()
-      return
-    }
-
-    WindowHide()
+  const offBeforeExitApp = EventsOn('onBeforeExitApp', () => {
+    CloseMainWindow(appSettings.app.guiExitDelay).catch(message.error)
   })
 
   const offExitApp = EventsOn('onExitApp', () => exitApp())

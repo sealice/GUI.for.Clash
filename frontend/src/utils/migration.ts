@@ -90,6 +90,18 @@ export const migrateAppSettings = async (
     settings.minimiseOnStartup = false
     needSync = true
   }
+  const legacyCloseSettings = settings as App.AppSettings & { exitOnClose?: boolean }
+  if (settings.guiExitDelay === undefined) {
+    settings.guiExitDelay = legacyCloseSettings.exitOnClose === false ? 'never' : 1
+    needSync = true
+  } else if (!['never', 1, 10, 30].includes(settings.guiExitDelay)) {
+    settings.guiExitDelay = 1
+    needSync = true
+  }
+  if ('exitOnClose' in legacyCloseSettings) {
+    delete legacyCloseSettings.exitOnClose
+    needSync = true
+  }
   for (const core of [settings.kernel.main, settings.kernel.alpha]) {
     const legacy = JSON.stringify(core)
     const migrated = legacy

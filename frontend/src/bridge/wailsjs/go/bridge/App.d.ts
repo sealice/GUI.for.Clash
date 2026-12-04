@@ -6,6 +6,8 @@ export function AbsolutePath(arg1:string):Promise<bridge.FlagResult>;
 
 export function CloseMMDB(arg1:string,arg2:string):Promise<bridge.FlagResult>;
 
+export function CloseMainWindow(arg1:number):Promise<bridge.FlagResult>;
+
 export function CopyFile(arg1:string,arg2:string):Promise<bridge.FlagResult>;
 
 export function Download(arg1:string,arg2:string,arg3:string,arg4:Record<string, string>,arg5:string,arg6:bridge.RequestOptions):Promise<bridge.HTTPResult>;
@@ -23,6 +25,8 @@ export function FileSHA256(arg1:string):Promise<bridge.FlagResult>;
 export function GetEnv(arg1:string):Promise<any>;
 
 export function GetInterfaces():Promise<bridge.FlagResult>;
+
+export function GetPendingTrayMenuEvents():Promise<Array<string>>;
 
 export function GetSystemProxy():Promise<bridge.FlagResult>;
 

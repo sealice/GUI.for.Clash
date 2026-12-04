@@ -9,6 +9,7 @@ import {
   Theme,
   View,
   WebviewGpuPolicy,
+  GUIExitDelay,
   WindowStartState,
 } from '@/enums/app'
 import { APP_TITLE } from '@/utils'
@@ -134,6 +135,13 @@ export const WebviewGpuPolicyOptions = [
   { label: 'settings.webviewGpuPolicy.always', value: WebviewGpuPolicy.Always },
   { label: 'settings.webviewGpuPolicy.onDemand', value: WebviewGpuPolicy.OnDemand },
   { label: 'settings.webviewGpuPolicy.never', value: WebviewGpuPolicy.Never },
+]
+
+export const GUIExitDelayOptions = [
+  { label: 'settings.guiExitDelay.never', value: GUIExitDelay.Never },
+  { label: 'settings.guiExitDelay.oneMinute', value: GUIExitDelay.OneMinute },
+  { label: 'settings.guiExitDelay.tenMinutes', value: GUIExitDelay.TenMinutes },
+  { label: 'settings.guiExitDelay.thirtyMinutes', value: GUIExitDelay.ThirtyMinutes },
 ]
 
 export const DefaultPluginHubSources = () => [

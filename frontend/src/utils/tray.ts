@@ -2,7 +2,6 @@ import {
   Notify,
   RestartApp,
   EventsOn,
-  EventsOff,
   ShowMainWindow,
   UpdateTrayAndMenus,
 } from '@/bridge'
@@ -29,6 +28,22 @@ import {
   APP_VERSION,
 } from '@/utils'
 
+const MenuItemHandlerMap = new Map<string, () => void | Promise<void>>()
+const pendingMenuEvents: string[] = []
+
+export const dispatchTrayMenuClick = (id: string) => {
+  const handler = MenuItemHandlerMap.get(id)
+  if (!handler) {
+    pendingMenuEvents.push(id)
+    return
+  }
+  Promise.resolve()
+    .then(handler)
+    .catch((error) => message.error(error))
+}
+
+EventsOn('onMenuItemClick', dispatchTrayMenuClick)
+
 const getTrayIcons = () => {
   const envStore = useEnvStore()
   const appSettings = useAppSettingsStore()
@@ -51,19 +66,16 @@ const getTrayIcons = () => {
 
 const generateUniqueEventsForMenu = (menus: App.MenuItem[]) => {
   const { t } = i18n.global
-  const MenuItemHandlerMap: Recordable<() => void> = {}
-
-  EventsOff('onMenuItemClick')
-  EventsOn('onMenuItemClick', (id) => MenuItemHandlerMap[id]?.())
+  MenuItemHandlerMap.clear()
 
   let index = 0
   function processMenu(menu: App.MenuItem) {
     const _menu = { ...menu, text: t(menu.text || ''), tooltip: t(menu.tooltip || '') }
     const { event, children } = menu
 
-    if (event) {
+    if (typeof event === 'function') {
       _menu.event = index + '_' + menu.text
-      MenuItemHandlerMap[_menu.event] = event as any
+      MenuItemHandlerMap.set(_menu.event, event)
     }
 
     if (children && children.length > 0) {
@@ -74,7 +86,10 @@ const generateUniqueEventsForMenu = (menus: App.MenuItem[]) => {
     return _menu
   }
 
-  return menus.map(processMenu)
+  const result = menus.map(processMenu)
+  const pending = pendingMenuEvents.splice(0)
+  pending.forEach(dispatchTrayMenuClick)
+  return result
 }
 
 const getTrayMenus = () => {
@@ -292,6 +307,7 @@ const getTrayMenus = () => {
       type: 'item',
       text: 'tray.showMainWindow',
       tooltip: 'tray.showMainWindow',
+      showWindow: true,
       event: ShowMainWindow,
     },
     {

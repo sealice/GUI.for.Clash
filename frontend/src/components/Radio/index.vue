@@ -30,7 +30,7 @@ const handleSelect = (val: string | number | boolean) => {
 <template>
   <div
     :class="[size]"
-    class="gui-radio inline-flex rounded-full text-12 overflow-hidden"
+    class="gui-radio inline-flex shrink-0 rounded-full text-12 overflow-hidden"
     role="radiogroup"
   >
     <div

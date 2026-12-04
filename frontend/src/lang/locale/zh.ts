@@ -658,7 +658,14 @@ export default {
     minimiseOnStartup: '启动时最小化',
     minimiseOnStartupTips: '初始化完成后按关闭窗口策略处理',
     network: '网络请求',
-    exitOnClose: '关闭窗口时退出程序',
+    guiExitDelay: {
+      name: '关闭窗口后释放内存',
+      tips: '插件和计划任务将无法在后台运行',
+      never: '从不',
+      oneMinute: '1分钟',
+      tenMinutes: '10分钟',
+      thirtyMinutes: '30分钟',
+    },
     closeKernelOnExit: '程序退出时关闭核心',
     autoSetSystemProxy: '自动配置系统代理',
     requestProxy: {

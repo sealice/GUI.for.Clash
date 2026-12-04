@@ -10,6 +10,10 @@ export function CloseMMDB(arg1, arg2) {
   return window['go']['bridge']['App']['CloseMMDB'](arg1, arg2);
 }
 
+export function CloseMainWindow(arg1) {
+  return window['go']['bridge']['App']['CloseMainWindow'](arg1);
+}
+
 export function CopyFile(arg1, arg2) {
   return window['go']['bridge']['App']['CopyFile'](arg1, arg2);
 }
@@ -44,6 +48,10 @@ export function GetEnv(arg1) {
 
 export function GetInterfaces() {
   return window['go']['bridge']['App']['GetInterfaces']();
+}
+
+export function GetPendingTrayMenuEvents() {
+  return window['go']['bridge']['App']['GetPendingTrayMenuEvents']();
 }
 
 export function GetSystemProxy() {

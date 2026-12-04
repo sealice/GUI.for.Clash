@@ -75,6 +75,7 @@ export namespace bridge {
 	    hidden: boolean;
 	    checked: boolean;
 	    checkable: boolean;
+	    showWindow?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new MenuItem(source);
@@ -90,6 +91,7 @@ export namespace bridge {
 	        this.hidden = source["hidden"];
 	        this.checked = source["checked"];
 	        this.checkable = source["checkable"];
+	        this.showWindow = source["showWindow"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

@@ -4,16 +4,16 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import logo from '@/assets/logo'
 import {
   WindowSetAlwaysOnTop,
-  WindowHide,
   WindowMinimise,
   WindowSetSize,
   WindowToggleMaximise,
   WindowIsMaximised,
   RestartApp,
+  CloseMainWindow,
 } from '@/bridge'
 import { OS } from '@/enums/app'
 import { useAppSettingsStore, useKernelApiStore, useEnvStore, useAppStore } from '@/stores'
-import { APP_TITLE, APP_VERSION, debounce, exitApp, reloadApp } from '@/utils'
+import { APP_TITLE, APP_VERSION, debounce, exitApp, message, reloadApp } from '@/utils'
 
 const isPinned = ref(false)
 const isMaximised = ref(false)
@@ -31,10 +31,10 @@ const pinWindow = () => {
 }
 
 const closeWindow = async () => {
-  if (appSettingsStore.app.exitOnClose) {
-    exitApp()
-  } else {
-    WindowHide()
+  try {
+    await CloseMainWindow(appSettingsStore.app.guiExitDelay)
+  } catch (error) {
+    message.error(error)
   }
 }
 
@@ -129,10 +129,7 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
       />
       <Button
         :aria-label="$t('titlebar.close')"
-        :class="[
-          'window-control window-control--close',
-          { 'hover:!bg-red': appSettingsStore.app.exitOnClose },
-        ]"
+        class="window-control window-control--close hover:!bg-red"
         :loading="appStore.isAppExiting || appStore.isAppReloading"
         icon="close"
         type="text"

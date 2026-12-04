@@ -6,7 +6,9 @@ import (
 	"embed"
 	"encoding/hex"
 	"guiforcores/bridge"
-	"time"
+	"os"
+	"slices"
+	"strings"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/logger"
@@ -28,13 +30,33 @@ var icon []byte
 var appIcon []byte
 
 func main() {
-	app := bridge.CreateApp(assets)
+	args := os.Args[1:]
+	if slices.Contains(args, "--host") {
+		bridge.Initialize(assets, args)
+		if err := bridge.RunBackgroundHost(trayIcon(), args); err != nil {
+			println("Error:", err.Error())
+		}
+		return
+	}
+	if slices.Contains(args, "--ui") {
+		runUI()
+		return
+	}
+	if err := bridge.RunLauncher(assets, args); err != nil {
+		println("Error:", err.Error())
+	}
+}
 
+func trayIcon() []byte {
 	trayIcon := icon
 	if bridge.Env.OS == "linux" {
 		trayIcon = appIcon
 	}
-	trayStart, trayEnd := bridge.CreateTray(app, trayIcon)
+	return trayIcon
+}
+
+func runUI() {
+	app := bridge.CreateApp(assets)
 
 	// Create application with options
 	err := wails.Run(&options.App{
@@ -80,25 +102,35 @@ func main() {
 		},
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId: func() string {
-				if bridge.Config.MultipleInstance {
-					return time.Now().String()
-				}
 				sum := sha256.Sum256([]byte(bridge.Env.DataDir))
-				return bridge.Env.AppId + "-" + hex.EncodeToString(sum[:8])
+				return bridge.Env.AppId + "-" + hex.EncodeToString(sum[:8]) + "-" + bridge.HostInstanceID
 			}(),
 			OnSecondInstanceLaunch: func(data options.SecondInstanceData) {
-				runtime.Show(app.Ctx)
-				runtime.EventsEmit(app.Ctx, "onLaunchApp", data.Args)
+				if slices.Contains(data.Args, "--ui-close") {
+					bridge.CloseUI(app)
+					return
+				}
+				if !slices.Contains(data.Args, "--hide-ui") {
+					runtime.Show(app.Ctx)
+				}
+				if event := trayEvent(data.Args); event != "" {
+					bridge.EmitTrayMenuClick(app, event)
+				}
+				if hasPublicLaunchArgs(data.Args) {
+					runtime.EventsEmit(app.Ctx, "onLaunchApp", publicLaunchArgs(data.Args))
+				}
 			},
 		},
 		OnStartup: func(ctx context.Context) {
 			app.Ctx = ctx
+			if slices.Contains(os.Args[1:], "--ui-close") {
+				bridge.CloseUI(app)
+				return
+			}
 			runtime.InitializeNotifications(ctx)
-			trayStart()
 		},
 		OnBeforeClose: func(ctx context.Context) (prevent bool) {
 			if !bridge.Env.PreventExit {
-				trayEnd()
 				runtime.CleanupNotifications(ctx)
 				return false
 			}
@@ -117,4 +149,24 @@ func main() {
 	if err != nil {
 		println("Error:", err.Error())
 	}
+}
+
+func trayEvent(args []string) string {
+	for _, arg := range args {
+		if event, ok := strings.CutPrefix(arg, "--tray-event="); ok {
+			return event
+		}
+	}
+	return ""
+}
+
+func publicLaunchArgs(args []string) []string {
+	return slices.DeleteFunc(slices.Clone(args), func(arg string) bool {
+		return arg == "--ui" || arg == "--show-ui" || arg == "--hide-ui" || arg == "--ui-close" ||
+			strings.HasPrefix(arg, "--host-instance=") || strings.HasPrefix(arg, "--tray-event=")
+	})
+}
+
+func hasPublicLaunchArgs(args []string) bool {
+	return len(publicLaunchArgs(args)) > 0
 }

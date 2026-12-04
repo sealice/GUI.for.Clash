@@ -37,6 +37,7 @@ import {
   ControllerCloseMode,
   Branch,
   RequestProxyMode,
+  GUIExitDelay,
 } from '@/enums/app'
 import i18n, { loadLocale } from '@/lang'
 import { useAppStore, useEnvStore } from '@/stores'
@@ -74,7 +75,7 @@ export const useAppSettingsStore = defineStore('app-settings', () => {
     contentProtection: false,
     width: 0,
     height: 0,
-    exitOnClose: true,
+    guiExitDelay: GUIExitDelay.Never,
     closeKernelOnExit: true,
     autoSetSystemProxy: true,
     autoSetSystemDNS: false,

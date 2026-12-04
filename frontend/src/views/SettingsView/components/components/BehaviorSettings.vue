@@ -2,7 +2,11 @@
 import { ref } from 'vue'
 
 import { RestartApp } from '@/bridge'
-import { WebviewGpuPolicyOptions, WindowStateOptions } from '@/constant/app'
+import {
+  WebviewGpuPolicyOptions,
+  GUIExitDelayOptions,
+  WindowStateOptions,
+} from '@/constant/app'
 import { OS } from '@/enums/app'
 import { useAppSettingsStore, useEnvStore } from '@/stores'
 import {
@@ -136,8 +140,14 @@ if (envStore.env.os === OS.Windows) {
       <Switch v-model="appSettings.app.minimiseOnStartup" />
     </div>
     <div class="px-8 py-12 flex items-center justify-between">
-      <div class="text-16 font-bold">{{ $t('settings.exitOnClose') }}</div>
-      <Switch v-model="appSettings.app.exitOnClose" />
+      <div class="text-16 font-bold">
+        {{ $t('settings.guiExitDelay.name') }}
+        <span class="font-normal text-12">({{ $t('settings.guiExitDelay.tips') }})</span>
+      </div>
+      <Radio
+        v-model="appSettings.app.guiExitDelay"
+        :options="GUIExitDelayOptions"
+      />
     </div>
     <div class="px-8 py-12 flex items-center justify-between">
       <div class="text-16 font-bold">{{ $t('settings.autoStartKernel') }}</div>

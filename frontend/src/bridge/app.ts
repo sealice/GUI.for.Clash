@@ -18,6 +18,13 @@ export const ExitApp = Bridge.ExitApp
 
 export const ShowMainWindow = Bridge.ShowMainWindow
 
+export const CloseMainWindow = async (delay: App.GUIExitDelay) => {
+  const { flag, data } = await Bridge.CloseMainWindow(delay === 'never' ? 0 : delay)
+  if (!flag) {
+    throw new Error(data)
+  }
+}
+
 export const UpdateTray = Bridge.UpdateTray
 
 export const UpdateTrayMenus = Bridge.UpdateTrayMenus
@@ -77,6 +84,8 @@ export const GetInterfaces = async () => {
   }
   return data.split('|')
 }
+
+export const GetPendingTrayMenuEvents = Bridge.GetPendingTrayMenuEvents
 
 export const Notify = async (title: string, body: string) => {
   if (!(await IsNotificationAvailable())) {

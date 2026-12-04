@@ -52,7 +52,7 @@ const handleSelect = (val: string) => {
 <template>
   <div
     :class="[size]"
-    class="gui-checkbox inline-flex rounded-8 overflow-hidden text-12"
+    class="gui-checkbox inline-flex shrink-0 rounded-8 overflow-hidden text-12"
     role="group"
   >
     <div

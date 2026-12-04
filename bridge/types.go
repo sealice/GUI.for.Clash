@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"net/http"
+	"sync"
 
 	"github.com/wailsapp/wails/v2/pkg/menu"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -10,8 +11,11 @@ import (
 
 // App struct
 type App struct {
-	Ctx     context.Context
-	AppMenu *menu.Menu
+	Ctx               context.Context
+	AppMenu           *menu.Menu
+	launchEventsMu    sync.Mutex
+	launchEventsReady bool
+	pendingTrayEvents []string
 }
 
 type EnvResult struct {
@@ -103,9 +107,9 @@ type AppConfig struct {
 }
 
 type TrayContent struct {
-	Icon    	   string `json:"icon,omitempty"`
-	Title   	   string `json:"title,omitempty"`
-	Tooltip 	   string `json:"tooltip,omitempty"`
+	Icon           string `json:"icon,omitempty"`
+	Title          string `json:"title,omitempty"`
+	Tooltip        string `json:"tooltip,omitempty"`
 	UseSystemTheme bool   `json:"useSystemTheme,omitempty"`
 }
 
@@ -119,12 +123,13 @@ type WriteTracker struct {
 }
 
 type MenuItem struct {
-	Type      string     `json:"type"` // Menu Type: item / separator
-	Text      string     `json:"text"`
-	Tooltip   string     `json:"tooltip"`
-	Event     string     `json:"event"`
-	Children  []MenuItem `json:"children"`
-	Hidden    bool       `json:"hidden"`
-	Checked   bool       `json:"checked"`
-	Checkable bool       `json:"checkable"`
+	Type       string     `json:"type"` // Menu Type: item / separator
+	Text       string     `json:"text"`
+	Tooltip    string     `json:"tooltip"`
+	Event      string     `json:"event"`
+	Children   []MenuItem `json:"children"`
+	Hidden     bool       `json:"hidden"`
+	Checked    bool       `json:"checked"`
+	Checkable  bool       `json:"checkable"`
+	ShowWindow bool       `json:"showWindow,omitempty"`
 }

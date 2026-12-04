@@ -660,7 +660,14 @@ export default {
     minimiseOnStartup: 'Minimize on startup',
     minimiseOnStartupTips: 'Follows the window-close policy after initialization',
     network: 'Network Request',
-    exitOnClose: 'Exit on window close',
+    guiExitDelay: {
+      name: 'Free memory after closing the window',
+      tips: 'Plugins and scheduled tasks will not be able to run in the background',
+      never: 'Never',
+      oneMinute: '1 min',
+      tenMinutes: '10 min',
+      thirtyMinutes: '30 min',
+    },
     closeKernelOnExit: 'Stop core on exit',
     autoSetSystemProxy: 'Auto-configure System Proxy',
     requestProxy: {

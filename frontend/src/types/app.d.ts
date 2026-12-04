@@ -4,6 +4,7 @@ declare namespace App {
   type Color = 'default' | 'green' | 'purple' | 'custom'
   type View = 'grid' | 'list'
   type WindowStartState = 'normal' | 'minimised'
+  type GUIExitDelay = 'never' | 1 | 10 | 30
   type WebviewGpuPolicy =
     | 0 // Always
     | 1 // OnDemand
@@ -48,6 +49,7 @@ declare namespace App {
     hidden?: boolean
     checked?: boolean
     checkable?: boolean
+    showWindow?: boolean
   }
 
   type AppSettings = {
@@ -69,7 +71,7 @@ declare namespace App {
     contentProtection: boolean
     width: number
     height: number
-    exitOnClose: boolean
+    guiExitDelay: GUIExitDelay
     closeKernelOnExit: boolean
     autoSetSystemProxy: boolean
     autoSetSystemDNS: boolean

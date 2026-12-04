@@ -3,6 +3,7 @@ package bridge
 import (
 	"embed"
 	"flag"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -10,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	sysruntime "runtime"
@@ -38,6 +38,8 @@ var Env = &EnvResult{
 	IsPrivileged: false,
 }
 
+var HostInstanceID string
+
 // NewApp creates a new App application struct
 func NewApp() *App {
 	return &App{
@@ -46,22 +48,7 @@ func NewApp() *App {
 }
 
 func CreateApp(fs embed.FS) *App {
-	exePath, err := os.Executable()
-	if err != nil {
-		panic(err)
-	}
-
-	Env.BasePath = filepath.ToSlash(filepath.Dir(exePath))
-	Env.AppName = filepath.Base(exePath)
-
-	dataDir, portable, restartFrom := parseArgs(os.Args[1:])
-	waitForExit(restartFrom)
-	initDataDir(dataDir, portable)
-
-	if priv, err := IsPrivileged(); err == nil {
-		Env.IsPrivileged = priv
-	}
-
+	Initialize(fs, os.Args[1:])
 	app := NewApp()
 
 	if Env.OS == "darwin" {
@@ -72,12 +59,47 @@ func CreateApp(fs embed.FS) *App {
 		processFixedWebView2Runtime()
 	}
 
-	extractEmbeddedFiles(fs)
+	return app
+}
 
+func Initialize(fs embed.FS, args []string) {
+	exePath, err := os.Executable()
+	if err != nil {
+		panic(err)
+	}
+
+	Env.BasePath = filepath.ToSlash(filepath.Dir(exePath))
+	Env.AppName = filepath.Base(exePath)
+
+	dataDir, portable, restartFrom := parseArgs(args)
+	waitForExit(restartFrom)
+	initDataDir(dataDir, portable)
+
+	if priv, err := IsPrivileged(); err == nil {
+		Env.IsPrivileged = priv
+	}
+
+	extractEmbeddedFiles(fs)
 	loadConfig()
 	Env.StartHidden = shouldStartHidden(Env.LaunchArgs, Env.WindowStartState, Config.MinimiseOnStartup)
+	if slices.Contains(args, "--show-ui") {
+		Env.StartHidden = false
+		Env.WindowStartState = options.Normal
+	}
+	if slices.Contains(args, "--hide-ui") {
+		Env.StartHidden = true
+	}
+	if slices.Contains(args, "--ui-close") {
+		Env.StartHidden = true
+	}
 
-	return app
+	if HostInstanceID == "" {
+		HostInstanceID = Env.AppId
+	}
+}
+
+func SetHostInstanceID(id string) {
+	HostInstanceID = id
 }
 
 func (a *App) IsStartup() bool {
@@ -91,22 +113,56 @@ func (a *App) IsStartup() bool {
 func (a *App) ExitApp() {
 	log.Printf("ExitApp")
 	Env.PreventExit = false
+	if err := SendHostCommand(HostCommand{Type: "exit"}); err != nil {
+		log.Printf("Failed to stop background host: %v", err)
+	}
 	runtime.Quit(a.Ctx)
 }
 
 func (a *App) RestartApp(admin bool) FlagResult {
 	log.Printf("RestartApp: %v", admin)
-	exePath := filepath.Join(Env.BasePath, Env.AppName)
-	args := append(slices.Clone(Env.Args), "--restart-from="+strconv.Itoa(os.Getpid()))
-
-	// The new instance waits for this one to exit and release the single-instance lock
-	if err := startApp(exePath, args, admin); err != nil {
+	if err := SendHostCommand(HostCommand{Type: "restart", Admin: admin}); err != nil {
 		return FlagResult{false, err.Error()}
 	}
-
-	a.ExitApp()
-
 	return FlagResult{true, "Success"}
+}
+
+func (a *App) CloseMainWindow(minutes int) FlagResult {
+	log.Printf("CloseMainWindow")
+	if minutes != 0 && minutes != 1 && minutes != 10 && minutes != 30 {
+		return FlagResult{false, fmt.Sprintf("unsupported WebView release delay: %d", minutes)}
+	}
+	if err := SendHostCommand(HostCommand{Type: "schedule-close", Minutes: minutes}); err != nil {
+		return FlagResult{false, err.Error()}
+	}
+	runtime.WindowHide(a.Ctx)
+	return FlagResult{true, "Success"}
+}
+
+func CloseUI(a *App) {
+	Env.PreventExit = false
+	runtime.Quit(a.Ctx)
+}
+
+func EmitTrayMenuClick(a *App, event string) {
+	a.launchEventsMu.Lock()
+	ready := a.launchEventsReady
+	if !ready {
+		a.pendingTrayEvents = append(a.pendingTrayEvents, event)
+	}
+	a.launchEventsMu.Unlock()
+	if ready {
+		runtime.EventsEmit(a.Ctx, "onMenuItemClick", event)
+	}
+}
+
+func (a *App) GetPendingTrayMenuEvents() []string {
+	a.launchEventsMu.Lock()
+	defer a.launchEventsMu.Unlock()
+	a.launchEventsReady = true
+	events := append([]string{}, a.pendingTrayEvents...)
+	a.pendingTrayEvents = nil
+	return events
 }
 
 func (a *App) GetEnv(key string) any {
@@ -147,6 +203,9 @@ func (a *App) GetInterfaces() FlagResult {
 
 func (a *App) ShowMainWindow() {
 	log.Printf("ShowMainWindow")
+	if err := SendHostCommand(HostCommand{Type: "cancel-close"}); err != nil {
+		log.Printf("Failed to cancel pending WebView release: %v", err)
+	}
 	runtime.WindowShow(a.Ctx)
 }
 
@@ -181,12 +240,13 @@ func initDataDir(dir string, portable bool) {
 }
 
 func parseArgs(args []string) (dataDir string, portable bool, restartFrom int) {
-	Env.LaunchArgs = slices.Clone(args)
+	Env.LaunchArgs = slices.DeleteFunc(slices.Clone(args), isInternalArg)
 	fs := flag.NewFlagSet(Env.AppName, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&dataDir, "data-dir", "", "data directory")
 	fs.BoolVar(&portable, "portable", false, "keep data next to the app")
 	fs.IntVar(&restartFrom, "restart-from", 0, "pid of the instance to wait for")
+	fs.StringVar(&HostInstanceID, "host-instance", "", "background host instance")
 	Env.WindowStartState = options.Normal
 	fs.Func("window-start-state", "normal or minimised", func(v string) error {
 		switch strings.ToLower(v) {
@@ -219,6 +279,12 @@ func parseArgs(args []string) (dataDir string, portable bool, restartFrom int) {
 	})
 
 	return dataDir, portable, restartFrom
+}
+
+func isInternalArg(arg string) bool {
+	return arg == "--host" || arg == "--ui" || arg == "--show-ui" || arg == "--hide-ui" ||
+		arg == "--ui-close" || arg == "--open-after-start" ||
+		strings.HasPrefix(arg, "--host-instance=")
 }
 
 func shouldStartHidden(args []string, windowStartState options.WindowStartState, minimiseOnStartup bool) bool {

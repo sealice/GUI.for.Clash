@@ -1,8 +1,8 @@
 import { ref } from 'vue'
 
-import { IsStartup } from '@/bridge'
+import { GetPendingTrayMenuEvents, IsStartup } from '@/bridge'
 import * as Stores from '@/stores'
-import { message, sleep } from '@/utils'
+import { dispatchTrayMenuClick, message, sleep } from '@/utils'
 
 import { handleLaunchApp } from './useAppLifecycle'
 
@@ -57,7 +57,14 @@ export const useAppBootstrap = () => {
     await sleep(Math.max(0, MIN_SPLASH_DURATION - duration))
 
     loading.value = false
-    kernelApiStore.initCoreState()
+    await kernelApiStore.initCoreState()
+
+    const trayEvent = envStore.env.launchArgs.find((arg) => arg.startsWith('--tray-event='))
+    if (trayEvent) {
+      dispatchTrayMenuClick(trayEvent.slice('--tray-event='.length))
+    }
+    const pendingTrayEvents = await GetPendingTrayMenuEvents()
+    pendingTrayEvents.forEach(dispatchTrayMenuClick)
   }
 
   initialize().catch(showError)

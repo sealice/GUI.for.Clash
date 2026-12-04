@@ -15,6 +15,13 @@ export enum WebviewGpuPolicy {
   Never = 2,
 }
 
+export enum GUIExitDelay {
+  Never = 'never',
+  OneMinute = 1,
+  TenMinutes = 10,
+  ThirtyMinutes = 30,
+}
+
 export enum Theme {
   Auto = 'auto',
   Light = 'light',
