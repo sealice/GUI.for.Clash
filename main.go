@@ -123,11 +123,24 @@ func runUI() {
 		},
 		OnStartup: func(ctx context.Context) {
 			app.Ctx = ctx
-			if slices.Contains(os.Args[1:], "--ui-close") {
+			args := os.Args[1:]
+			if slices.Contains(args, "--ui-close") {
 				bridge.CloseUI(app)
 				return
 			}
+
 			runtime.InitializeNotifications(ctx)
+			if event := trayEvent(args); event != "" {
+				bridge.EmitTrayMenuClick(app, event)
+			}
+
+			if slices.Contains(args, "--hide-ui") {
+				app.CloseMainWindow(bridge.Config.GUIExitDelay)
+			}
+
+			if slices.Contains(args, "--show-ui") {
+				app.ShowMainWindow()
+			}
 		},
 		OnBeforeClose: func(ctx context.Context) (prevent bool) {
 			if !bridge.Env.PreventExit {

@@ -104,6 +104,7 @@ type AppConfig struct {
 	RollingRelease    bool `yaml:"rollingRelease" default:"true"`
 	SystemTitleBar    bool `yaml:"systemTitleBar"`
 	MinimiseOnStartup bool `yaml:"minimiseOnStartup"`
+	GUIExitDelay      int  `yaml:"guiExitDelay"`
 }
 
 type TrayContent struct {
