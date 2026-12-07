@@ -67,18 +67,20 @@ func SendHostCommand(command HostCommand) error {
 }
 
 type backgroundHost struct {
-	mu       sync.Mutex
-	trayMu   sync.Mutex
-	listener net.Listener
-	release  func()
-	icon     []byte
-	tray     TrayContent
-	menus    []MenuItem
-	ui       *exec.Cmd
-	timer    *time.Timer
-	ready    chan struct{}
-	closeGen uint64
-	stopping bool
+	mu           sync.Mutex
+	trayMu       sync.Mutex
+	listener     net.Listener
+	release      func()
+	icon         []byte
+	tray         TrayContent
+	menus        []MenuItem
+	ui           *exec.Cmd
+	timer        *time.Timer
+	ready        chan struct{}
+	closeGen     uint64
+	stopping     bool
+	guiHidden    bool
+	guiExitDelay int
 }
 
 func RunBackgroundHost(icon []byte, args []string) error {
@@ -157,6 +159,10 @@ func (h *backgroundHost) handle(command HostCommand) error {
 	case "menu-click":
 		return h.dispatchMenuWithVisibility(command.Event, command.ShowUI)
 	case "schedule-close":
+		h.mu.Lock()
+		h.guiHidden = true
+		h.guiExitDelay = command.Minutes
+		h.mu.Unlock()
 		return h.scheduleClose(command.Minutes)
 	case "cancel-close":
 		h.mu.Lock()
@@ -230,6 +236,7 @@ func (h *backgroundHost) open(args []string, show bool) error {
 		h.timer = nil
 	}
 	h.closeGen++
+	h.guiHidden = !show
 	h.mu.Unlock()
 
 	uiArgs := append([]string(nil), args...)
@@ -245,7 +252,20 @@ func (h *backgroundHost) dispatchMenuWithVisibility(event string, showWindow boo
 	if event == "" {
 		return nil
 	}
-	return h.open([]string{"--tray-event=" + event}, showWindow)
+
+	h.mu.Lock()
+	wasHidden := h.guiHidden || h.ui == nil
+	h.mu.Unlock()
+
+	if err := h.open([]string{"--tray-event=" + event}, showWindow); err != nil {
+		return err
+	}
+
+	if wasHidden && !showWindow {
+		return h.scheduleClose(h.guiExitDelay)
+	}
+
+	return nil
 }
 
 func (h *backgroundHost) launchUI(args []string) error {
@@ -312,12 +332,13 @@ func (h *backgroundHost) waitForUI(process *exec.Cmd) {
 	h.mu.Lock()
 	if h.ui != nil && h.ui.Process.Pid == process.Process.Pid {
 		h.ui = nil
+		h.guiHidden = true
 	}
 	h.mu.Unlock()
 }
 
 func (h *backgroundHost) scheduleClose(minutes int) error {
-	if minutes != 0 && minutes != 1 && minutes != 10 && minutes != 30 {
+	if !slices.Contains([]int{0, 1, 10, 30}, minutes) {
 		return fmt.Errorf("unsupported WebView release delay: %d", minutes)
 	}
 

@@ -129,7 +129,7 @@ func (a *App) RestartApp(admin bool) FlagResult {
 
 func (a *App) CloseMainWindow(minutes int) FlagResult {
 	log.Printf("CloseMainWindow")
-	if minutes != 0 && minutes != 1 && minutes != 10 && minutes != 30 {
+	if !slices.Contains([]int{0, 1, 10, 30}, minutes) {
 		return FlagResult{false, fmt.Sprintf("unsupported WebView release delay: %d", minutes)}
 	}
 	if err := SendHostCommand(HostCommand{Type: "schedule-close", Minutes: minutes}); err != nil {
