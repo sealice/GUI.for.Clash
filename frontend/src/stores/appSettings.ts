@@ -69,7 +69,6 @@ export const useAppSettingsStore = defineStore('app-settings', () => {
     pluginsView: View.Grid,
     scheduledtasksView: View.Grid,
     windowStartState: WindowStartState.Normal,
-    minimiseOnStartup: false,
     webviewGpuPolicy: WebviewGpuPolicy.OnDemand,
     contentProtection: false,
     width: 0,

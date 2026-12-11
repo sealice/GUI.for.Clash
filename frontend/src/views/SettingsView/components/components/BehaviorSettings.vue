@@ -3,7 +3,7 @@ import { ref } from 'vue'
 
 import { RestartApp } from '@/bridge'
 import { WebviewGpuPolicyOptions, WindowStateOptions } from '@/constant/app'
-import { OS } from '@/enums/app'
+import { OS, WindowStartState } from '@/enums/app'
 import { useAppSettingsStore, useEnvStore } from '@/stores'
 import {
   confirm,
@@ -20,6 +20,7 @@ const envStore = useEnvStore()
 
 const isAdmin = ref(false)
 const isAutoStart = ref(false)
+const isMinimised = ref(appSettings.app.windowStartState === 'minimised')
 
 const onPermChange = async (v: boolean) => {
   try {
@@ -66,6 +67,17 @@ IsAutoStartEnabled().then((res) => {
   isAutoStart.value = res
 })
 
+const onMinimisedChange = (v: boolean) => {
+  isMinimised.value = v
+  appSettings.app.windowStartState = v ? WindowStartState.Minimised : WindowStartState.Normal
+  if (isAutoStart.value) {
+    EnableAutoStart().catch((error) => {
+      console.error(error)
+      message.error(error)
+    })
+  }
+}
+
 if (envStore.env.os === OS.Windows) {
   CheckPermissions().then((admin) => {
     isAdmin.value = admin
@@ -99,12 +111,12 @@ if (envStore.env.os === OS.Windows) {
         {{ $t('settings.startup.name') }}
       </div>
       <div class="flex items-center">
-        <Radio
+        <!-- <Radio
           v-if="isAutoStart"
           :model-value="appSettings.app.windowStartState"
           :options="WindowStateOptions"
           @change="(v: App.WindowStartState) => onAutoStartOptionChange('windowStartState', v)"
-        />
+        /> -->
         <Switch v-model="isAutoStart" class="ml-16" @change="onTaskSchChange" />
       </div>
     </div>
@@ -131,9 +143,9 @@ if (envStore.env.os === OS.Windows) {
     </div>
     <div class="px-8 py-12 flex items-center justify-between">
       <div class="text-16 font-bold">
-        {{ $t('settings.minimiseOnStartup') }}
+        {{ $t('settings.windowState.minimised') }}
       </div>
-      <Switch v-model="appSettings.app.minimiseOnStartup" />
+      <Switch v-model="isMinimised" @change="onMinimisedChange" />
     </div>
     <div class="px-8 py-12 flex items-center justify-between">
       <div class="text-16 font-bold">{{ $t('settings.exitOnClose') }}</div>

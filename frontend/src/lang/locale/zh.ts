@@ -655,8 +655,6 @@ export default {
     },
     needRestart: '重启生效',
     needAdmin: '需要管理员权限',
-    minimiseOnStartup: '启动时最小化',
-    minimiseOnStartupTips: '初始化完成后按关闭窗口策略处理',
     network: '网络请求',
     exitOnClose: '关闭窗口时退出程序',
     closeKernelOnExit: '程序退出时关闭核心',

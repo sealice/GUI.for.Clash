@@ -92,20 +92,20 @@ type HTTPResult struct {
 }
 
 type AppConfig struct {
-	WebviewGpuPolicy  int  `yaml:"webviewGpuPolicy"`
-	ContentProtection bool `yaml:"contentProtection"`
-	Width             int  `yaml:"width"`
-	Height            int  `yaml:"height"`
-	MultipleInstance  bool `yaml:"multipleInstance"`
-	RollingRelease    bool `yaml:"rollingRelease" default:"true"`
-	SystemTitleBar    bool `yaml:"systemTitleBar"`
-	MinimiseOnStartup bool `yaml:"minimiseOnStartup"`
+	WebviewGpuPolicy  int    `yaml:"webviewGpuPolicy"`
+	ContentProtection bool   `yaml:"contentProtection"`
+	Width             int    `yaml:"width"`
+	Height            int    `yaml:"height"`
+	MultipleInstance  bool   `yaml:"multipleInstance"`
+	RollingRelease    bool   `yaml:"rollingRelease" default:"true"`
+	SystemTitleBar    bool   `yaml:"systemTitleBar"`
+	WindowStartState  string `yaml:"windowStartState"`
 }
 
 type TrayContent struct {
-	Icon    	   string `json:"icon,omitempty"`
-	Title   	   string `json:"title,omitempty"`
-	Tooltip 	   string `json:"tooltip,omitempty"`
+	Icon           string `json:"icon,omitempty"`
+	Title          string `json:"title,omitempty"`
+	Tooltip        string `json:"tooltip,omitempty"`
 	UseSystemTheme bool   `json:"useSystemTheme,omitempty"`
 }
 
