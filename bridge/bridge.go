@@ -81,16 +81,20 @@ func Initialize(fs embed.FS, args []string) {
 
 	extractEmbeddedFiles(fs)
 	loadConfig()
-	Env.StartHidden = shouldStartHidden(Env.LaunchArgs, Env.WindowStartState, Config.MinimiseOnStartup)
+
+	if Env.WindowStartState == options.Minimised || Config.WindowStartState == "minimised" {
+		Env.WindowStartState = options.Minimised
+		Env.StartHidden = true
+	}
+
+	if slices.Contains(args, "--hide-ui") || slices.Contains(args, "--ui-close") {
+		Env.WindowStartState = options.Minimised
+		Env.StartHidden = true
+	}
+
 	if slices.Contains(args, "--show-ui") {
-		Env.StartHidden = false
 		Env.WindowStartState = options.Normal
-	}
-	if slices.Contains(args, "--hide-ui") {
-		Env.StartHidden = true
-	}
-	if slices.Contains(args, "--ui-close") {
-		Env.StartHidden = true
+		Env.StartHidden = false
 	}
 
 	if HostInstanceID == "" {
@@ -285,16 +289,6 @@ func isInternalArg(arg string) bool {
 	return arg == "--host" || arg == "--ui" || arg == "--show-ui" || arg == "--hide-ui" ||
 		arg == "--ui-close" || arg == "--open-after-start" ||
 		strings.HasPrefix(arg, "--host-instance=")
-}
-
-func shouldStartHidden(args []string, windowStartState options.WindowStartState, minimiseOnStartup bool) bool {
-	if windowStartState == options.Minimised {
-		return true
-	}
-	if !minimiseOnStartup {
-		return false
-	}
-	return true
 }
 
 func defaultDataDir() (string, error) {

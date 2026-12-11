@@ -657,8 +657,6 @@ export default {
     },
     needRestart: 'Restart Required',
     needAdmin: 'Admin required',
-    minimiseOnStartup: 'Minimize on startup',
-    minimiseOnStartupTips: 'Follows the window-close policy after initialization',
     network: 'Network Request',
     guiExitDelay: {
       name: 'Free memory after closing the window',

@@ -86,10 +86,6 @@ export const migrateAppSettings = async (
       settings.windowStartState === 2 ? WindowStartState.Minimised : WindowStartState.Normal
     needSync = true
   }
-  if (settings.minimiseOnStartup === undefined) {
-    settings.minimiseOnStartup = false
-    needSync = true
-  }
   const legacyCloseSettings = settings as App.AppSettings & { exitOnClose?: boolean }
   if (settings.guiExitDelay === undefined) {
     settings.guiExitDelay = legacyCloseSettings.exitOnClose === false ? 'never' : 1

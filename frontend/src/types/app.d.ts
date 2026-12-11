@@ -66,7 +66,6 @@ declare namespace App {
     pluginsView: View
     scheduledtasksView: View
     windowStartState: WindowStartState
-    minimiseOnStartup: boolean
     webviewGpuPolicy: WebviewGpuPolicy
     contentProtection: boolean
     width: number
