@@ -31,13 +31,13 @@ import {
 const MenuItemHandlerMap = new Map<string, () => void | Promise<void>>()
 const pendingMenuEvents: string[] = []
 
-export const dispatchTrayMenuClick = (id: string) => {
+export const dispatchTrayMenuClick = async (id: string) => {
   const handler = MenuItemHandlerMap.get(id)
   if (!handler) {
     pendingMenuEvents.push(id)
     return
   }
-  Promise.resolve()
+  await Promise.resolve()
     .then(handler)
     .catch((error) => message.error(error))
 }

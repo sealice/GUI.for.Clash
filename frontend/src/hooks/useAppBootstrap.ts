@@ -59,12 +59,16 @@ export const useAppBootstrap = () => {
     loading.value = false
     await kernelApiStore.initCoreState()
 
-    const trayEvent = envStore.env.launchArgs.find((arg) => arg.startsWith('--tray-event='))
+    const trayEvent = envStore.env.launchArgs
+      .find((arg) => arg.startsWith('--tray-event='))
+      ?.slice('--tray-event='.length)
     if (trayEvent) {
-      dispatchTrayMenuClick(trayEvent.slice('--tray-event='.length))
+      await dispatchTrayMenuClick(trayEvent)
     }
     const pendingTrayEvents = await GetPendingTrayMenuEvents()
-    pendingTrayEvents.forEach(dispatchTrayMenuClick)
+    pendingTrayEvents.forEach((event) => {
+      if(event != trayEvent) dispatchTrayMenuClick(event)
+    })
   }
 
   initialize().catch(showError)
