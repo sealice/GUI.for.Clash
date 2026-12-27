@@ -220,7 +220,7 @@ func (h *backgroundHost) updateTray(tray TrayContent, menus []MenuItem) error {
 }
 
 func (h *backgroundHost) show() {
-	if err := h.open(nil, true); err != nil {
+	if err := h.open([]string{"--tray-event"}, true); err != nil {
 		log.Printf("Failed to show main window: %v", err)
 	}
 }

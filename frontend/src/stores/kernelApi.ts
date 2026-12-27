@@ -129,13 +129,14 @@ export const useKernelApiStore = defineStore('kernelApi', () => {
     const processName = corePid.value === -1 ? '' : await ProcessInfo(corePid.value).catch(() => '')
     running.value = processName.startsWith('mihomo')
 
+    const trayEvent = envStore.env.launchArgs.find((arg) => arg.startsWith('--tray-event'))
     coreStateLoading.value = false
 
     if (running.value) {
       initWebsocket()
       await Promise.all([refreshConfig(), refreshProviderProxies()])
       await envStore.updateSystemProxyStatus()
-    } else if (appSettingsStore.app.autoStartKernel) {
+    } else if (!trayEvent && appSettingsStore.app.autoStartKernel) {
       await startCore()
     }
   }
